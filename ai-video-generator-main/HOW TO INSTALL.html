@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Video Generator Setup</title>
+<style>
+  :root { --bg:#f7f7f9; --card:#fff; --text:#1b1b22; --muted:#5d5d6c; --line:#e3e3ea; --accent:#6d4ae6; --accent-soft:#efeafe; --warn-bg:#fff6e5; --warn:#8a5a00; --code:#f0f0f4; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg:#0e0e14; --card:#17171f; --text:#ececf2; --muted:#a3a3b5; --line:#2a2a36; --accent:#a48bff; --accent-soft:#231d3d; --warn-bg:#2b2310; --warn:#f2c46b; --code:#22222c; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 40px 16px 80px; }
+  h1 { font-size: 30px; line-height:1.2; margin: 0 0 6px; }
+  h2 { font-size: 21px; margin: 40px 0 12px; }
+  h3 { font-size: 17px; margin: 22px 0 6px; }
+  p.lead { color: var(--muted); margin: 0 0 24px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; margin: 14px 0; }
+  .step { display:flex; gap:14px; }
+  .num { flex:none; width:32px; height:32px; border-radius:50%; background:var(--accent); color:#fff; display:grid; place-items:center; font-weight:700; }
+  .step > div:last-child { min-width: 0; }
+  .step h3 { margin-top: 3px; }
+  .note { background: var(--warn-bg); color: var(--warn); border-radius: 10px; padding: 12px 14px; margin: 12px 0; font-size: 15px; }
+  .tip { background: var(--accent-soft); border-radius: 10px; padding: 12px 14px; margin: 12px 0; font-size: 15px; }
+  code, kbd { background: var(--code); border-radius: 6px; padding: 1px 6px; font: 14px ui-monospace,Consolas,monospace; overflow-wrap: anywhere; }
+  ul, ol { padding-left: 22px; } li { margin: 4px 0; }
+  table { width:100%; border-collapse: collapse; font-size: 15px; }
+  th, td { text-align:left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; }
+  .muted { color: var(--muted); }
+  nav.toc { display:flex; flex-wrap:wrap; gap:8px; margin: 0 0 8px; }
+  nav.toc a { color: var(--accent); text-decoration: none; border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; font-size: 14px; background: var(--card); }
+  .os { display:inline-block; font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--accent); background: var(--accent-soft); border-radius: 6px; padding: 2px 8px; margin-bottom: 6px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>AI Video Generator</h1>
+  <p class="lead">Turn a voice-over (and optional PDF data) into a vertical 9:16 motion-graphics video, or let it edit raw talking-head footage with captions, zooms, icons, charts and split screens. Everything runs free on your own computer, on Mac or Windows.</p>
+
+  <nav class="toc" aria-label="Contents">
+    <a href="#mac">Install on Mac</a><a href="#windows">Install on Windows</a><a href="#use">How to use</a><a href="#share">Share a link</a><a href="#help">Troubleshooting</a>
+  </nav>
+
+  <h2>What you need</h2>
+  <div class="card">
+    <table>
+      <tr><th>Mac</th><td>macOS 13 or newer. Apple Silicon (M1, M2, M3, M4) recommended; Intel Macs work but more slowly.</td></tr>
+      <tr><th>Windows</th><td>Windows 10 or 11 (64-bit)</td></tr>
+      <tr><th>Memory</th><td>16 GB RAM recommended (8 GB works, but slowly)</td></tr>
+      <tr><th>Disk space</th><td>About 12 GB free</td></tr>
+      <tr><th>Internet</th><td>Needed for the first setup (downloads about 7 GB)</td></tr>
+      <tr><th>Permissions</th><td>Your computer password, to allow installing the free tools</td></tr>
+    </table>
+  </div>
+
+  <h2 id="mac">Install on Mac</h2>
+
+  <div class="card step"><div class="num">1</div><div>
+    <span class="os">Mac</span>
+    <h3>Unzip</h3>
+    <p>Double-click the ZIP file (in <b>Downloads</b>). Move the <code>ai-video-generator</code> folder somewhere permanent, e.g. your <b>Documents</b> folder.</p>
+    <div class="tip">Avoid folders synced by iCloud Drive (“Desktop &amp; Documents” sync) or Google Drive: syncing thousands of setup files slows everything down. If your Documents folder syncs to iCloud, use your home folder instead.</div>
+  </div></div>
+
+  <div class="card step"><div class="num">2</div><div>
+    <span class="os">Mac</span>
+    <h3>Run the setup in Terminal</h3>
+    <ol>
+      <li>Open <b>Terminal</b>: press <kbd>⌘ Command</kbd> + <kbd>Space</kbd>, type <code>Terminal</code>, press <kbd>Return</kbd>.</li>
+      <li>Type <code>bash</code> followed by a <b>space</b>. Don't press Return yet.</li>
+      <li>Drag the file <b>Mac - 1 Setup (first time only).command</b> from Finder into the Terminal window. Its path appears after <code>bash </code>.</li>
+      <li>Press <kbd>Return</kbd>.</li>
+    </ol>
+    <ul>
+      <li>If asked for a <b>password</b>, type your Mac login password and press Return. Nothing appears while you type; that's normal.</li>
+      <li>The first time, it installs <b>Homebrew</b> (the Mac app installer) and may install Apple's <b>Command Line Tools</b>. Then it installs Node.js, Python, FFmpeg and Ollama and downloads the AI models. Total: <b>20–45 minutes</b>.</li>
+      <li>Question <i>“vision model?”</i>: press <kbd>Return</kbd> (yes) if you want <i>Style from a reference video</i> (3.3 GB more).</li>
+      <li>Question <i>“Cloudflare Tunnel?”</i>: type <kbd>y</kbd> only if you want to share an online link (see <a href="#share">Share a link</a>).</li>
+    </ul>
+    <div class="note">If the setup stops with a red message, fix what it says, then run it again the same way: finished steps are skipped.</div>
+  </div></div>
+
+  <div class="card step"><div class="num">3</div><div>
+    <span class="os">Mac</span>
+    <h3>Start the website (every time you use it)</h3>
+    <p>In Terminal, type <code>bash</code> + space, drag <b>Mac - 2 Start Website.command</b> into the window, and press <kbd>Return</kbd>. Your browser opens <code>http://localhost:8000</code>.</p>
+    <p class="muted">Keep the Terminal window open while you work. Press <kbd>Return</kbd> in it to stop the website.</p>
+    <div class="tip">Shortcut: you can also double-click the <code>.command</code> files. If macOS says it “cannot be opened because it is from an unidentified developer”, open <b>System Settings → Privacy &amp; Security</b>, scroll down and click <b>Open Anyway</b>. If that doesn't work, use the Terminal method above.</div>
+  </div></div>
+
+  <h2 id="windows">Install on Windows</h2>
+
+  <div class="card step"><div class="num">1</div><div>
+    <span class="os">Windows</span>
+    <h3>Unblock and extract the ZIP</h3>
+    <ol>
+      <li>Right-click the ZIP file → <b>Properties</b> → tick <b>Unblock</b> (bottom of the window, if shown) → <b>OK</b>.</li>
+      <li>Right-click the ZIP → <b>Extract All…</b> → choose a short folder such as <code>Documents</code> or <code>C:\</code>.</li>
+    </ol>
+    <div class="tip">Don't run anything from inside the ZIP. Avoid folders synced by OneDrive or Google Drive.</div>
+  </div></div>
+
+  <div class="card step"><div class="num">2</div><div>
+    <span class="os">Windows</span>
+    <h3>Run the setup</h3>
+    <p>Open the extracted <code>ai-video-generator</code> folder and double-click <b>Windows - 1 Setup (first time only).bat</b>.</p>
+    <ul>
+      <li>It installs Node.js, Python, FFmpeg and Ollama if they're missing, then downloads the AI models: <b>15–40 minutes</b>. Allow the Windows permission prompts.</li>
+      <li>Answer the <i>vision model</i> and <i>Cloudflare Tunnel</i> questions as described for Mac above.</li>
+    </ul>
+    <div class="note">If Windows shows <b>“Windows protected your PC”</b>, click <b>More info → Run anyway</b>. If the setup stops with a red message, fix what it says and run it again.</div>
+  </div></div>
+
+  <div class="card step"><div class="num">3</div><div>
+    <span class="os">Windows</span>
+    <h3>Start the website (every time you use it)</h3>
+    <p>Double-click <b>Windows - 2 Start Website.bat</b>. Your browser opens <code>http://localhost:8000</code>. Keep the black window open; press <kbd>Enter</kbd> in it to stop.</p>
+  </div></div>
+
+  <h2 id="use">How to use</h2>
+  <div class="card">
+    <h3>Create a video</h3>
+    <ol>
+      <li>Upload the <b>voice-over</b> (MP3, WAV or M4A, e.g. from ElevenLabs).</li>
+      <li>Optional: upload a <b>PDF with numbers or tables</b>. It is never shown in the video; the AI uses it for chart data.</li>
+      <li>Pick a <b>style</b> and choose whether you want <b>subtitles</b>, then click <b>Generate video</b>.</li>
+      <li>When it is <b>Ready</b>, click <b>Open &amp; revise</b> to watch it, or <b>Download MP4</b>.</li>
+    </ol>
+    <h3>Edit a talking-head video</h3>
+    <ol>
+      <li>At the top of the form, choose <b>Talking head</b>.</li>
+      <li>Upload the <b>raw footage</b> of someone talking to camera (MP4 or MOV straight from the phone, up to 2 GB). Vertical works best; horizontal video is centre-cropped to 9:16.</li>
+      <li>Optional: a <b>PDF</b> with numbers, a <b>style</b> (e.g. one made from a reference video), <b>Subtitles</b> and <b>Remove pauses</b> (cuts silences between sentences).</li>
+      <li>Click <b>Generate video</b>. The AI edits it: word-by-word captions, gentle zooms, icon chips, number cards, split screens with charts and full-screen word moments.</li>
+    </ol>
+    <p class="muted">Each part of the video gets a layout you can change later in <b>Edit scenes</b> (Speaker only, Speaker + icon, Speaker + number card, Split screen, Full-screen words).</p>
+    <h3>Revise a video</h3>
+    <ul>
+      <li><b>Ask AI</b>: write what to change, e.g. <i>“Make scene 3 a donut chart”</i> or <i>“At 0:20 change the title to …”</i>. Check the proposed changes, then click <b>Apply &amp; render</b>.</li>
+      <li><b>Edit scenes</b>: change text, numbers, chart data, icons, style or subtitles yourself, then click <b>Render new version</b>.</li>
+      <li><b>Versions</b>: every revision is saved; click <b>Use this</b> to go back to an earlier one.</li>
+    </ul>
+    <h3>Style from a reference video</h3>
+    <p>On the <b>Styles</b> tab, upload a video whose look you like. The app studies its colours, typography and pacing and saves it as a style you can pick on the Create tab. It imitates the look; it doesn't copy the exact animations, footage or logos.</p>
+  </div>
+
+  <div class="card">
+    <h3>How long things take</h3>
+    <table>
+      <tr><td>1-minute video</td><td>about 5–7 minutes (often faster on Apple Silicon)</td></tr>
+      <tr><td>1-minute talking-head edit</td><td>about 6–10 minutes</td></tr>
+      <tr><td>Revision</td><td>about 2 minutes (plus 1–2 minutes for “Ask AI” to prepare)</td></tr>
+      <tr><td>Style analysis</td><td>about 4 minutes, once per reference video</td></tr>
+    </table>
+    <p class="muted">One task runs at a time; others wait in the queue.</p>
+  </div>
+
+  <h2 id="share">Optional: share an online link</h2>
+  <div class="card">
+    <p>Start the website with <b>Mac - 3 Start Website (online link).command</b> or <b>Windows - 3 Start Website (online link).bat</b> instead (Cloudflare Tunnel must have been installed during setup). The window shows a link like <code>https://….trycloudflare.com</code> that works from any phone or computer while yours stays on.</p>
+    <div class="note">Through the online link, uploads are limited to 100 MB per file (a limit of the free tunnel). Upload large talking-head videos on the computer running the app, or shorten/compress them first.</div>
+    <div class="note">Anyone with the link can use the site and see its videos. To add a password, open <code>backend/.env</code> in a text editor (TextEdit or Notepad), write it after <code>APP_PASSWORD=</code>, save, and restart the website. The link changes every time you restart.</div>
+  </div>
+
+  <h2 id="help">Troubleshooting</h2>
+  <div class="card">
+    <h3>The website doesn't open</h3>
+    <p>Look at the Terminal / black window for a red message. Server errors are written to <code>storage/logs/server.log</code>. If another program uses port 8000, close it and start again.</p>
+    <h3>“Local AI is not running”</h3>
+    <p>Open the <b>Ollama</b> app (Mac: Applications or Launchpad; Windows: Start menu), then restart the website. Without it, videos still work, but scenes are planned with simple rules.</p>
+    <h3>A video failed</h3>
+    <p>Click <b>Try again</b>. If it keeps failing, send the last lines of <code>storage/logs/server.log</code> to whoever set this up.</p>
+    <h3>Mac: “command not found” or “permission denied”</h3>
+    <p>Close Terminal, open a new one and run the step again using <code>bash</code> + drag-and-drop as described above.</p>
+    <h3>Narration in Indonesian or another language</h3>
+    <p>The language is detected automatically. To force it, add <code>WHISPER_LANGUAGE=id</code> (or <code>en</code>, …) to <code>backend/.env</code> and restart.</p>
+  </div>
+
+  <h2>Uninstall</h2>
+  <div class="card">
+    <ol>
+      <li>Delete the <code>ai-video-generator</code> folder (this also deletes its videos).</li>
+      <li>Optional: remove the tools. Mac: <code>brew uninstall node python@3.12 ffmpeg ollama</code>. Windows: <b>Settings → Apps</b>. The AI models live in <code>~/.ollama</code> (Mac) or <code>%USERPROFILE%\.ollama</code> (Windows).</li>
+    </ol>
+  </div>
+
+  <h2>License note</h2>
+  <div class="card">
+    <p>Videos are rendered with <b>Remotion</b>. Remotion is free for individuals, non-profits and companies with up to 3 employees; larger companies need a Remotion company license (see remotion.dev/license). The other components (FFmpeg, Whisper, Ollama and its models) are free to use.</p>
+  </div>
+</main>
+</body>
+</html>
