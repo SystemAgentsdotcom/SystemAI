@@ -19,7 +19,13 @@ SUDO=""
 
 step '1/5 System tools (FFmpeg and the libraries headless Chrome needs)'
 command -v apt-get >/dev/null 2>&1 || fail 'This setup needs a Debian/Ubuntu system (apt-get).'
-$SUDO apt-get update -qq || fail 'apt-get update failed.'
+# Some base images (e.g. the devcontainers Python image) ship a Yarn apt source whose signing key has
+# expired, which makes "apt-get update" fail. Yarn is not needed here, so drop that source.
+for f in /etc/apt/sources.list.d/yarn*.list /etc/apt/sources.list.d/yarn*.sources; do
+  [ -e "$f" ] && $SUDO rm -f "$f"
+done
+# A broken third-party source must not stop setup: the packages below come from the main repositories.
+$SUDO apt-get update -qq || echo '  [!] apt-get update reported errors; continuing with the main package sources.'
 # libasound2 is called libasound2t64 on Ubuntu 24.04+.
 ASOUND=libasound2
 apt-cache show libasound2t64 >/dev/null 2>&1 && ASOUND=libasound2t64
