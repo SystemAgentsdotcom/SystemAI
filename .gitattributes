@@ -1,0 +1,9 @@
+# Windows scripts must keep CRLF line endings, also inside the shared ZIP (git archive).
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+# macOS scripts must keep LF line endings.
+*.sh text eol=lf
+*.command text eol=lf
+
+# Left out of the shared ZIP (scripts/make-share-zip.ps1).
+docs/base44-prompt.md export-ignore
