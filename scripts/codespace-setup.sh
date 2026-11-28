@@ -28,6 +28,14 @@ done
 sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends $WANT >/dev/null
 
 step "2/6 Python packages"
+# Some images ship Python without venv/ensurepip: install it for the Python that is used.
+if ! python3 -c 'import ensurepip, venv' >/dev/null 2>&1; then
+  PYVER=$(python3 -c 'import sys; print(f"{sys.version_info[0]}.{sys.version_info[1]}")')
+  sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "python${PYVER}-venv" >/dev/null 2>&1 \
+    || sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3-venv >/dev/null
+fi
+# A half-created environment from an earlier failed run is made again.
+if [ -d backend/.venv ] && ! backend/.venv/bin/python -m pip --version >/dev/null 2>&1; then rm -rf backend/.venv; fi
 [ -x backend/.venv/bin/python ] || python3 -m venv backend/.venv
 backend/.venv/bin/python -m pip install -q --upgrade pip
 backend/.venv/bin/python -m pip install -q -r backend/requirements.txt
@@ -44,12 +52,16 @@ backend/.venv/bin/python -c "from faster_whisper import WhisperModel; WhisperMod
   https://github.com/isl-org/MiDaS/releases/download/v2_1/model-small.onnx
 
 step "5/6 Local AI (Ollama) and the scene-planning model (about 2.5 GB)"
-command -v ollama >/dev/null 2>&1 || curl -fsSL https://ollama.com/install.sh | sh
-if ! curl -s -m 2 http://127.0.0.1:11434/api/version >/dev/null; then
-  setsid nohup ollama serve >"$LOGS/ollama.log" 2>&1 < /dev/null &
-  for _ in $(seq 1 30); do curl -s -m 2 http://127.0.0.1:11434/api/version >/dev/null && break; sleep 1; done
-fi
-ollama pull qwen3:4b
+# Optional: without it the website still works (scenes are planned with simple rules, no "Ask AI").
+install_ai() {
+  command -v ollama >/dev/null 2>&1 || curl -fsSL https://ollama.com/install.sh | sh || return 1
+  if ! curl -s -m 2 http://127.0.0.1:11434/api/version >/dev/null; then
+    setsid nohup ollama serve >"$LOGS/ollama.log" 2>&1 < /dev/null &
+    for _ in $(seq 1 30); do curl -s -m 2 http://127.0.0.1:11434/api/version >/dev/null && break; sleep 1; done
+  fi
+  ollama pull qwen3:4b
+}
+install_ai || echo "  [!] The local AI could not be installed; the website works without it (run setup again to retry)."
 
 step "6/6 Settings and password"
 [ -f backend/.env ] || cp backend/.env.example backend/.env
@@ -65,4 +77,6 @@ fi
 for kv in WHISPER_LANGUAGE=en REMOTION_CONCURRENCY=3 JOB_RETENTION_DAYS=14 MIN_FREE_DISK_MB=1500; do
   grep -q "^${kv%%=*}=" backend/.env || echo "$kv" >> backend/.env
 done
-printf '\n\033[32mSetup finished. The website starts automatically.\033[0m\n'
+printf '\n\033[32mSetup finished. Starting the website...\033[0m\n'
+# The start command of the codespace can run before this setup is done; start the website here too.
+bash "$ROOT/scripts/codespace-start.sh"

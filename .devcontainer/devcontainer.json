@@ -13,6 +13,8 @@
   "postCreateCommand": "bash scripts/codespace-setup.sh",
   // Every time the codespace starts: starts the AI and the website in the background.
   "postStartCommand": "bash scripts/codespace-start.sh",
+  // Open the editor only once the first-time setup has finished.
+  "waitFor": "postCreateCommand",
   "forwardPorts": [8000],
   "portsAttributes": {
     "8000": { "label": "Website", "onAutoForward": "openBrowser" }
