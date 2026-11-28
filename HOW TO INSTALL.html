@@ -74,7 +74,6 @@
     <ul>
       <li>If asked for a <b>password</b>, type your Mac login password and press Return. Nothing appears while you type; that's normal.</li>
       <li>The first time, it installs <b>Homebrew</b> (the Mac app installer) and may install Apple's <b>Command Line Tools</b>. Then it installs Node.js, Python, FFmpeg and Ollama and downloads the AI models. Total: <b>20–45 minutes</b>.</li>
-      <li>Question <i>“vision model?”</i>: press <kbd>Return</kbd> (yes) if you want <i>Style from a reference video</i> (3.3 GB more).</li>
       <li>Question <i>“Cloudflare Tunnel?”</i>: type <kbd>y</kbd> only if you want to share an online link (see <a href="#share">Share a link</a>).</li>
     </ul>
     <div class="note">If the setup stops with a red message, fix what it says, then run it again the same way: finished steps are skipped.</div>
@@ -106,7 +105,7 @@
     <p>Open the extracted <code>ai-video-generator</code> folder and double-click <b>Windows - 1 Setup (first time only).bat</b>.</p>
     <ul>
       <li>It installs Node.js, Python, FFmpeg and Ollama if they're missing, then downloads the AI models: <b>15–40 minutes</b>. Allow the Windows permission prompts.</li>
-      <li>Answer the <i>vision model</i> and <i>Cloudflare Tunnel</i> questions as described for Mac above.</li>
+      <li>Answer the <i>Cloudflare Tunnel</i> question as described for Mac above.</li>
     </ul>
     <div class="note">If Windows shows <b>“Windows protected your PC”</b>, click <b>More info → Run anyway</b>. If the setup stops with a red message, fix what it says and run it again.</div>
   </div></div>
@@ -123,25 +122,25 @@
     <ol>
       <li>Upload the <b>voice-over</b> (MP3, WAV or M4A, e.g. from ElevenLabs).</li>
       <li>Optional: upload a <b>PDF with numbers or tables</b>. It is never shown in the video; the AI uses it for chart data.</li>
-      <li>Pick a <b>style</b> and choose whether you want <b>subtitles</b>, then click <b>Generate video</b>.</li>
+      <li>Pick a <b>brand kit</b> and choose whether you want <b>subtitles</b>, then click <b>Generate video</b>.</li>
       <li>When it is <b>Ready</b>, click <b>Open &amp; revise</b> to watch it, or <b>Download MP4</b>.</li>
     </ol>
     <h3>Edit a talking-head video</h3>
     <ol>
       <li>At the top of the form, choose <b>Talking head</b>.</li>
       <li>Upload the <b>raw footage</b> of someone talking to camera (MP4 or MOV straight from the phone, up to 2 GB). Vertical works best; horizontal video is centre-cropped to 9:16.</li>
-      <li>Optional: a <b>PDF</b> with numbers, a <b>style</b> (e.g. one made from a reference video), <b>Subtitles</b> and <b>Remove pauses</b> (cuts silences between sentences).</li>
+      <li>Optional: <b>property photos</b> (give each a room name, e.g. “Kitchen” or “Pool”; they appear full screen when you talk about that room), a <b>PDF</b> with numbers, a <b>brand kit</b>, <b>Subtitles</b>, <b>Remove pauses</b>, <b>Remove stumbles &amp; retakes</b> (only the last take of a sentence you restarted stays), <b>Clean up voice</b> (less wind and hum, even volume) and <b>Background music</b> (quieter while you speak).</li>
       <li>Click <b>Generate video</b>. The AI edits it: word-by-word captions, gentle zooms, icon chips, number cards, split screens with charts and full-screen word moments.</li>
     </ol>
-    <p class="muted">Each part of the video gets a layout you can change later in <b>Edit scenes</b> (Speaker only, Speaker + icon, Speaker + number card, Split screen, Full-screen words).</p>
+    <p class="muted">Each part of the video gets a layout you can change later in <b>Edit scenes</b> (Speaker only, Speaker + icon, Speaker + number card, Split screen, Full-screen words, Property photo). Horizontal footage is framed around your face. Under the video, the <b>Automatic check</b> lists anything worth fixing (volume, framing, photos not shown).</p>
     <h3>Revise a video</h3>
     <ul>
       <li><b>Ask AI</b>: write what to change, e.g. <i>“Make scene 3 a donut chart”</i> or <i>“At 0:20 change the title to …”</i>. Check the proposed changes, then click <b>Apply &amp; render</b>.</li>
-      <li><b>Edit scenes</b>: change text, numbers, chart data, icons, style or subtitles yourself, then click <b>Render new version</b>.</li>
+      <li><b>Edit scenes</b>: change text, numbers, chart data, icons, brand kit or subtitles yourself, then click <b>Render new version</b>.</li>
       <li><b>Versions</b>: every revision is saved; click <b>Use this</b> to go back to an earlier one.</li>
     </ul>
-    <h3>Style from a reference video</h3>
-    <p>On the <b>Styles</b> tab, upload a video whose look you like. The app studies its colours, typography and pacing and saves it as a style you can pick on the Create tab. It imitates the look; it doesn't copy the exact animations, footage or logos.</p>
+    <h3>Brand kits</h3>
+    <p>A brand kit is your own look: background, text and two brand colours, a headline font and a body font (Google Fonts), box or outlined subtitles, the key-word style, the background effect and ALL CAPS. Modern, Bold and Minimal are starter kits. Click <b>+ New brand kit</b> to make one (it starts as a copy of the selected kit), or hover a kit and click the pencil to edit or delete it. The preview shows the result as you change it.</p>
   </div>
 
   <div class="card">
@@ -150,7 +149,6 @@
       <tr><td>1-minute video</td><td>about 5–7 minutes (often faster on Apple Silicon)</td></tr>
       <tr><td>1-minute talking-head edit</td><td>about 6–10 minutes</td></tr>
       <tr><td>Revision</td><td>about 2 minutes (plus 1–2 minutes for “Ask AI” to prepare)</td></tr>
-      <tr><td>Style analysis</td><td>about 4 minutes, once per reference video</td></tr>
     </table>
     <p class="muted">One task runs at a time; others wait in the queue.</p>
   </div>
@@ -172,8 +170,8 @@
     <p>Click <b>Try again</b>. If it keeps failing, send the last lines of <code>storage/logs/server.log</code> to whoever set this up.</p>
     <h3>Mac: “command not found” or “permission denied”</h3>
     <p>Close Terminal, open a new one and run the step again using <code>bash</code> + drag-and-drop as described above.</p>
-    <h3>Narration in Indonesian or another language</h3>
-    <p>The language is detected automatically. To force it, add <code>WHISPER_LANGUAGE=id</code> (or <code>en</code>, …) to <code>backend/.env</code> and restart.</p>
+    <h3>Narration in another language</h3>
+    <p>The spoken language is English (US) by default; pick another one per video under <b>Spoken language</b> on the form. To change the default, set <code>WHISPER_LANGUAGE=id</code> (or <code>auto</code> to detect it) in <code>backend/.env</code> and restart.</p>
   </div>
 
   <h2>Uninstall</h2>

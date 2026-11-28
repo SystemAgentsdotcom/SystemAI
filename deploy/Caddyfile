@@ -1,0 +1,12 @@
+# HTTPS for AI Video Generator. Caddy gets a free Let's Encrypt certificate for $DOMAIN automatically.
+# No domain? Use the free name <server-ip-with-dashes>.sslip.io, e.g. 203-0-113-7.sslip.io
+{$DOMAIN} {
+	encode gzip
+	reverse_proxy app:7860 {
+		# Uploads and renders can take long; keep connections open.
+		transport http {
+			read_timeout 30m
+			write_timeout 30m
+		}
+	}
+}

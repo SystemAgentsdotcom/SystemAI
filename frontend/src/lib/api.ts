@@ -1,4 +1,3 @@
-export type BuiltInTemplate = "modern" | "bold" | "minimal";
 export type JobStatus = "queued" | "processing" | "done" | "failed";
 
 export type Version = {
@@ -10,7 +9,11 @@ export type Version = {
   video_url: string;
   thumbnail_url: string | null;
   scenes: number;
+  checks?: Check[] | null;
 };
+
+/** One line of the automatic check report after a talking-head render. */
+export type Check = { level: "ok" | "warn"; text: string };
 
 export type Job = {
   id: string;
@@ -29,11 +32,84 @@ export type Job = {
   duration_seconds: number | null;
   scenes: number | null;
   versions: Version[];
-  mode?: "voiceover" | "talking_head";
+  mode?: "voiceover" | "talking_head" | "property_tour";
   cut_silences?: boolean;
   seconds_removed?: number | null;
   current_version: number | null;
+  /** Property tours: number of photos and the rendered formats of the current version. */
+  photos?: number;
+  outputs?: Partial<Record<TourFormat, string>> | null;
+  /** Talking head: automatic check report of the current version. */
+  checks?: Check[] | null;
 };
+
+// ---------- property tour ----------
+
+export type TourMove =
+  | "push_in" | "pull_out" | "pan_left" | "pan_right" | "tilt_up" | "tilt_down"
+  | "orbit_left" | "orbit_right" | "crane_up" | "dolly_diagonal";
+export type TourTransition = "crossfade" | "whip" | "dip_black" | "zoom" | "cut";
+export type TourLook = "natural" | "warm" | "cinematic" | "bright";
+export type TourFormat = "vertical" | "horizontal";
+
+export type TourShot = { photo: number; move: TourMove | "auto"; duration: number; intensity: number };
+
+export type TourSettings = {
+  formats: TourFormat[];
+  transition: TourTransition;
+  transition_seconds: number;
+  look: TourLook;
+  grain: boolean;
+  letterbox: boolean;
+  /** "none", "upload" or "builtin:<track>" */
+  music: string;
+  music_volume: number;
+  sfx: boolean;
+  title: string;
+  subtitle: string;
+  outro: string;
+};
+
+export type TourOptions = { moves: TourMove[]; music: string[]; max_photos: number; defaults: TourSettings };
+
+export type TourPlan = {
+  photos: { index: number; url: string; width: number; height: number; depth: boolean; name: string }[];
+  shots: TourShot[];
+  /** The move each shot actually got in the main format ("auto" resolved). */
+  resolved: TourMove[];
+  settings: TourSettings;
+  has_music_upload: boolean;
+};
+
+export const MOVE_NAMES: Record<TourMove, string> = {
+  push_in: "Push in",
+  pull_out: "Pull out (reveal)",
+  pan_left: "Pan left",
+  pan_right: "Pan right",
+  tilt_up: "Tilt up",
+  tilt_down: "Tilt down",
+  orbit_left: "Orbit left",
+  orbit_right: "Orbit right",
+  crane_up: "Crane up",
+  dolly_diagonal: "Diagonal glide",
+};
+
+export const TRANSITION_NAMES: Record<TourTransition, string> = {
+  crossfade: "Crossfade",
+  whip: "Whip pan",
+  dip_black: "Dip to black",
+  zoom: "Zoom through",
+  cut: "Straight cut",
+};
+
+export const LOOK_NAMES: Record<TourLook, { name: string; desc: string; swatch: string }> = {
+  natural: { name: "Natural", desc: "True colours", swatch: "from-[#9aa7b4] via-[#d9d4c9] to-[#f3efe6]" },
+  warm: { name: "Warm", desc: "Golden hour", swatch: "from-[#6b4a2b] via-[#d29a5a] to-[#f5d7a8]" },
+  cinematic: { name: "Cinematic", desc: "Film contrast", swatch: "from-[#0f1720] via-[#3d4a52] to-[#c9b08a]" },
+  bright: { name: "Bright", desc: "Airy & clean", swatch: "from-[#cfe3f2] via-[#f4f7fa] to-white" },
+};
+
+export const trackName = (id: string) => id.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 
 export type SceneType =
   | "hook" | "kinetic" | "stat" | "bar_chart" | "line_chart" | "donut"
@@ -54,6 +130,14 @@ export type Scene = {
   accents?: Accent[];
   /** Talking-head videos only. */
   layout?: Layout;
+  /** layout "broll": index into Plan.photos, and the camera move over the photo. */
+  photo?: number;
+  move?: BrollMove;
+};
+
+export type BrollMove = "push_in" | "pull_out" | "pan_left" | "pan_right" | "tilt_up" | "tilt_down";
+export const BROLL_MOVES: Record<BrollMove, string> = {
+  push_in: "Push in", pull_out: "Pull out", pan_left: "Pan left", pan_right: "Pan right", tilt_up: "Tilt up", tilt_down: "Tilt down",
 };
 
 export type Motion = "rise" | "slide" | "zoom" | "reveal" | "blur";
@@ -64,7 +148,7 @@ export const MOTIONS: Motion[] = ["rise", "slide", "zoom", "reveal", "blur"];
 
 export const ACCENT_NAMES: Record<Accent["kind"], string> = { icon: "Icon chip", word: "Word sticker", number: "Number badge" };
 
-export type Layout = "speaker" | "speaker_icon" | "speaker_stat" | "split" | "cutaway";
+export type Layout = "speaker" | "speaker_icon" | "speaker_stat" | "split" | "cutaway" | "broll";
 
 export const LAYOUT_NAMES: Record<Layout, string> = {
   speaker: "Speaker only",
@@ -72,6 +156,7 @@ export const LAYOUT_NAMES: Record<Layout, string> = {
   speaker_stat: "Speaker + number card",
   split: "Split screen (graphic on top)",
   cutaway: "Full-screen words",
+  broll: "Property photo (B-roll)",
 };
 
 /** Graphic types that fit in the split-screen panel. */
@@ -83,6 +168,8 @@ export type Plan = {
   look: { template: string; captions: boolean };
   templates: string[];
   mode?: "voiceover" | "talking_head";
+  /** Talking head: the listing photos available as B-roll. */
+  photos?: { url: string; label: string }[];
 };
 
 export type Proposal = {
@@ -94,23 +181,15 @@ export type Proposal = {
   error?: string;
 };
 
-export type Style = {
-  id: string;
-  name: string;
-  status: JobStatus;
-  stage: string;
-  progress: number;
-  error: string | null;
-  created_at: number;
-  summary?: string;
-  palette?: string[];
-  colors?: { bg: string; accent: string; accent2: string; text: string; dark: boolean };
-  thumbnail_url?: string | null;
-  beat_seconds?: number;
-  vision_model?: string | null;
+export type Health = {
+  status: string;
+  password_required: boolean;
+  planner_ai: boolean;
+  /** Server default for the spoken language: "id", "en"… or "auto". */
+  whisper_language?: string;
+  /** Finished videos are deleted this many days after their last change (0 = never). */
+  retention_days?: number;
 };
-
-export type Health = { status: string; password_required: boolean; planner_ai: boolean; vision_ai: string | null };
 
 /** Empty in production (same origin); http://localhost:8000 during development. */
 export const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? "";
@@ -147,6 +226,8 @@ async function request<T>(path: string, password: string, init: RequestInit = {}
   try {
     res = await fetch(`${API_BASE}${path}`, {
       ...init,
+      // Sends/receives the session cookie, which video players and download links rely on.
+      credentials: "include",
       headers: { ...(init.headers ?? {}), "X-App-Password": password },
     });
   } catch {
@@ -176,6 +257,7 @@ const upload = <T,>(path: string, pw: string, form: FormData, onProgress: (f: nu
   new Promise<T>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("POST", `${API_BASE}${path}`);
+    xhr.withCredentials = true;
     xhr.setRequestHeader("X-App-Password", pw);
     xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
     xhr.onload = () => {
@@ -201,32 +283,72 @@ export const api = {
   createJob: (pw: string, form: FormData, onProgress: (f: number) => void) => upload<Job>("/api/jobs", pw, form, onProgress),
   retryJob: (pw: string, id: string) => request<Job>(`/api/jobs/${id}/retry`, pw, { method: "POST" }),
   deleteJob: (pw: string, id: string) => request<void>(`/api/jobs/${id}`, pw, { method: "DELETE" }),
-  downloadUrl: (id: string) => `${API_BASE}/api/jobs/${id}/download`,
+  downloadUrl: (id: string, format?: TourFormat) => `${API_BASE}/api/jobs/${id}/download${format ? `?format=${format}` : ""}`,
+
+  tourOptions: (pw: string) => request<TourOptions>("/api/tour/options", pw),
+  getTour: (pw: string, id: string) => request<TourPlan>(`/api/jobs/${id}/tour`, pw),
+  saveTour: (pw: string, id: string, shots: TourShot[], settings: TourSettings, note: string) =>
+    request<Job>(`/api/jobs/${id}/tour`, pw, json({ shots, settings, note })),
+  builtinMusicUrl: (track: string) => `${API_BASE}/builtin-music/${track}.mp3`,
 
   getPlan: (pw: string, id: string) => request<Plan>(`/api/jobs/${id}/plan`, pw),
   startRevision: (pw: string, id: string, instruction: string) => request<Proposal>(`/api/jobs/${id}/revise`, pw, json({ instruction })),
   getRevision: (pw: string, id: string) => request<Proposal>(`/api/jobs/${id}/revise`, pw),
   discardRevision: (pw: string, id: string) => request<void>(`/api/jobs/${id}/revise`, pw, { method: "DELETE" }),
   applyRevision: (pw: string, id: string) => request<Job>(`/api/jobs/${id}/versions`, pw, json({ from_proposal: true })),
+  listBrands: (pw: string) => request<Brand[]>("/api/brands", pw),
+  createBrand: (pw: string, brand: BrandInput) => request<Brand>("/api/brands", pw, json(brand)),
+  updateBrand: (pw: string, id: string, brand: BrandInput) => request<Brand>(`/api/brands/${id}`, pw, { ...json(brand), method: "PUT" }),
+  deleteBrand: (pw: string, id: string) => request<void>(`/api/brands/${id}`, pw, { method: "DELETE" }),
   saveManualVersion: (pw: string, id: string, scenes: Scene[], template: string, captions: boolean, note: string) =>
     request<Job>(`/api/jobs/${id}/versions`, pw, json({ scenes, template, captions, note })),
   restoreVersion: (pw: string, id: string, n: number) => request<Job>(`/api/jobs/${id}/versions/${n}/restore`, pw, { method: "POST" }),
 
-  listStyles: (pw: string) => request<Style[]>("/api/styles", pw),
-  createStyle: (pw: string, form: FormData, onProgress: (f: number) => void) => upload<Style>("/api/styles", pw, form, onProgress),
-  deleteStyle: (pw: string, id: string) => request<void>(`/api/styles/${id}`, pw, { method: "DELETE" }),
 };
 
-export const BUILT_IN: { id: BuiltInTemplate; name: string; desc: string; swatch: string }[] = [
-  { id: "modern", name: "Modern", desc: "Dark, violet & cyan", swatch: "from-[#1B1240] via-[#8B5CF6] to-[#22D3EE]" },
-  { id: "bold", name: "Bold", desc: "Black & yellow, big caps", swatch: "from-black via-[#1A1A1A] to-[#FACC15]" },
-  { id: "minimal", name: "Minimal", desc: "Light & elegant", swatch: "from-[#F4F1EA] via-[#E8E2D5] to-[#FF5A36]" },
+/** A brand kit: the user's own look (colours, fonts, subtitle style). A job's template is its id. */
+export type Brand = {
+  id: string;
+  name: string;
+  bg: string;
+  text: string;
+  accent: string;
+  accent2: string;
+  title_font: string;
+  body_font: string;
+  uppercase: boolean;
+  subtitle_style: "box" | "outline";
+  backdrop: "glow" | "rays" | "plain";
+  emphasis: "color" | "serif_italic";
+};
+export type BrandInput = Omit<Brand, "id">;
+
+/** Google Fonts a brand kit can use (same list as the renderer and backend). */
+/** `title`: headline weight (some display fonts only have one weight). */
+export const BRAND_FONTS: { name: string; kind: "Sans" | "Display" | "Serif"; title: number }[] = [
+  { name: "Inter", kind: "Sans", title: 800 },
+  { name: "Montserrat", kind: "Sans", title: 900 },
+  { name: "Poppins", kind: "Sans", title: 800 },
+  { name: "DM Sans", kind: "Sans", title: 700 },
+  { name: "Manrope", kind: "Sans", title: 800 },
+  { name: "Plus Jakarta Sans", kind: "Sans", title: 800 },
+  { name: "Outfit", kind: "Sans", title: 800 },
+  { name: "Sora", kind: "Sans", title: 800 },
+  { name: "Space Grotesk", kind: "Sans", title: 700 },
+  { name: "Rubik", kind: "Sans", title: 800 },
+  { name: "Raleway", kind: "Sans", title: 800 },
+  { name: "Nunito", kind: "Sans", title: 800 },
+  { name: "Oswald", kind: "Display", title: 700 },
+  { name: "Bebas Neue", kind: "Display", title: 400 },
+  { name: "Anton", kind: "Display", title: 400 },
+  { name: "Fraunces", kind: "Serif", title: 800 },
+  { name: "Playfair Display", kind: "Serif", title: 800 },
+  { name: "Lora", kind: "Serif", title: 700 },
+  { name: "DM Serif Display", kind: "Serif", title: 400 },
 ];
 
-export const styleLabel = (template: string, styles: Style[]) => {
-  if (template.startsWith("style:")) return styles.find((s) => s.id === template.slice(6))?.name ?? "Custom style";
-  return BUILT_IN.find((b) => b.id === template)?.name ?? template;
-};
+export const styleLabel = (template: string, brands: Brand[]) =>
+  brands.find((b) => b.id === template)?.name ?? (template.startsWith("style:") ? "Custom style" : "Deleted brand kit");
 
 export const SCENE_TYPE_NAMES: Record<SceneType, string> = {
   hook: "Opening title",

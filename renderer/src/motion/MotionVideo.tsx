@@ -1,7 +1,7 @@
 import React from "react";
 import { AbsoluteFill, Audio, Sequence, useCurrentFrame, useVideoConfig } from "remotion";
 import { Captions } from "../components/Captions";
-import { getTheme, themeFromStyle } from "../themes";
+import { resolveTheme } from "../themes";
 import { AccentRow, Sfx } from "./Accents";
 import { Backdrop } from "./Backdrop";
 import { SceneSwitch } from "./Scenes";
@@ -22,8 +22,8 @@ const ProgressBar: React.FC<{ color: string }> = ({ color }) => {
 /** Scene types whose content leaves room below it for the accent row. */
 const ROOM_FOR_ACCENTS: MotionScene["type"][] = ["hook", "kinetic", "quote", "outro", "icon", "stat", "donut"];
 
-export const MotionVideo: React.FC<MotionProps> = ({ template, style, locale, audioSrc, showCaptions, sfx = true, scenes, words, durationInFrames }) => {
-  const theme = style ? themeFromStyle(style) : getTheme(template);
+export const MotionVideo: React.FC<MotionProps> = ({ template, brand, locale, audioSrc, showCaptions, sfx = true, scenes, words, durationInFrames }) => {
+  const theme = resolveTheme(template, brand);
   return (
     <AbsoluteFill style={{ backgroundColor: theme.bg, fontFamily: theme.bodyFont }}>
       <Backdrop theme={theme} />

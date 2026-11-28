@@ -2,7 +2,6 @@
 
 A job = one narration → video project. Every render (the first one and each revision) creates a
 numbered version (scenes_vN.json + video_vN.mp4), so earlier versions can be restored.
-The same worker also analyses reference styles, so only one heavy task runs at a time.
 """
 from __future__ import annotations
 
@@ -16,12 +15,12 @@ import traceback
 import uuid
 from pathlib import Path
 
-from app.config import JOBS_DIR, MAX_PAGES, TEMPLATES
-from app.services import cuts, media, style as styles
+from app.config import JOB_RETENTION_DAYS, JOBS_DIR, MAX_PAGES
+from app.services import brands, broll, checks, cuts, depth, face, media, tour
 from app.services.beats import make_beats
 from app.services.pdf_data import extract_data
 from app.services.planner import plan_scenes, plan_talking_head
-from app.services.render import build_props, build_th_props, run_render, write_json
+from app.services.render import build_props, build_th_props, internal_media_url, run_render, write_json
 from app.services.transcribe import transcribe
 
 log = logging.getLogger("jobs")
@@ -43,14 +42,25 @@ STEPS = {
 # Talking-head mode (speaker footage).
 TH_STEPS = {
     "pdf": (1, 3, "Reading PDF data"),
-    "audio": (3, 6, "Reading the video's audio"),
-    "transcribe": (6, 22, "Listening to the speaker"),
-    "video": (22, 34, "Preparing the footage"),
+    "photos": (3, 5, "Preparing the property photos"),
+    "audio": (5, 7, "Reading the video's audio"),
+    "transcribe": (7, 22, "Listening to the speaker"),
+    "video": (22, 34, "Framing & cleaning the footage"),
     "plan": (34, 44, "AI is planning the edit"),
-    "render": (44, 98, "Editing & animating"),
-    "finish": (98, 100, "Finishing"),
+    "render": (44, 96, "Editing & animating"),
+    "check": (96, 99, "Checking the result"),
+    "finish": (99, 100, "Finishing"),
 }
 TH_BEAT_SECONDS = 4.0
+
+# Property tour mode (listing photos).
+TOUR_STEPS = {
+    "photos": (2, 12, "Preparing the photos"),
+    "depth": (12, 30, "AI is measuring depth in each photo"),
+    "plan": (30, 34, "Planning the camera moves"),
+    "render": (34, 98, "Filming the tour"),
+    "finish": (98, 100, "Finishing"),
+}
 
 
 def job_dir(job_id: str) -> Path:
@@ -83,27 +93,31 @@ def new_job_id() -> str:
 
 
 def valid_template(template: str) -> bool:
-    if template in TEMPLATES:
-        return True
-    if template.startswith("style:"):
-        s = styles.load(template[6:])
-        return bool(s and s.get("status") == "done")
-    return False
+    """A job's template is the id of a brand kit."""
+    return brands.get(template) is not None
 
 
 def template_names() -> list[str]:
-    return list(TEMPLATES) + [f"style:{s['id']}" for s in styles.list_styles() if s.get("status") == "done"]
+    return [b["id"] for b in brands.list_brands()]
 
 
-def _style_for(template: str) -> dict | None:
-    return styles.load(template[6:]) if template.startswith("style:") else None
+def template_labels() -> dict[str, str]:
+    return {b["id"]: b["name"] for b in brands.list_brands()}
+
+
+def fallback_template() -> str:
+    """Brand kit for a video whose kit was deleted (or made with a removed reference style)."""
+    names = template_names()
+    return "modern" if "modern" in names else (names[0] if names else "modern")
 
 
 # ---------- public API ----------
 
 def create_job(job_id: str, title: str, template: str, pdf_name: str, audio_name: str, captions: bool = True,
-               mode: str = "voiceover", cut_silences: bool = True, sfx: bool = True) -> dict:
-    """mode: "voiceover" (audio → motion graphics) or "talking_head" (speaker footage + overlays).
+               mode: str = "voiceover", cut_silences: bool = True, sfx: bool = True, tour_input: dict | None = None,
+               th_options: dict | None = None, language: str | None = None) -> dict:
+    """mode: "voiceover" (audio → motion graphics), "talking_head" (speaker footage + overlays) or
+    "property_tour" (listing photos → cinematic tour; tour_input = {photos, shots, settings}).
     For talking-head jobs audio_name is the uploaded video's file name."""
     now = time.time()
     job = {
@@ -132,7 +146,15 @@ def create_job(job_id: str, title: str, template: str, pdf_name: str, audio_name
         "versions": [],
         "current_version": None,
         "pending_render": None,
+        # Spoken language chosen on upload ("id", "en", "auto"); None = the server setting.
+        "speech_language": language,
     }
+    if tour_input is not None:
+        job["tour_input"] = tour_input
+        job["photos"] = len(tour_input["photos"])
+    if th_options is not None:
+        job["th_options"] = th_options
+        job["photos"] = len(th_options["broll"])
     with _lock:
         _jobs[job_id] = job
         _save(job)
@@ -190,18 +212,38 @@ def plan_data(job_id: str) -> dict:
         "look": {"template": current["template"], "captions": current["captions"]},
         "language": job.get("language"),
         "mode": job.get("mode", "voiceover"),
+        "photos": plan.get("photos") or [],
     }
 
 
-def queue_revision(job_id: str, scenes: list[dict], template: str, captions: bool, note: str) -> dict:
+def tour_data(job_id: str) -> dict:
+    """Photos, shots and settings of the current version of a property tour."""
+    job = get_job(job_id)
+    d = job_dir(job_id)
+    plan = json.loads((d / "tour.json").read_text(encoding="utf-8"))
+    current = json.loads((d / f"scenes_v{job['current_version']}.json").read_text(encoding="utf-8"))
+    return {"photos": plan["photos"], "shots": current["shots"], "settings": current["settings"],
+            "resolved": current.get("resolved") or [s["move"] for s in current["shots"]]}
+
+
+def _queue_render(job_id: str, payload: dict) -> dict:
+    """Queues a re-render. Check and update happen under one lock, so two quick clicks can't both
+    queue a render of the same video."""
     with _lock:
         job = _jobs.get(job_id)
         if not job or job["status"] in ("queued", "processing"):
             raise RuntimeError("This video is still being processed. Wait until it is finished.")
-    payload = {"scenes": scenes, "template": template, "captions": captions, "note": note[:300]}
-    job = _update(job_id, status="queued", stage="Waiting in queue", progress=0, error=None, pending_render=payload)
+        job = _update(job_id, status="queued", stage="Waiting in queue", progress=0, error=None, pending_render=payload)
     _queue.put(("render", job_id, payload))
     return job
+
+
+def queue_tour_revision(job_id: str, shots: list[dict], settings: dict, note: str) -> dict:
+    return _queue_render(job_id, {"shots": shots, "settings": settings, "note": note[:300]})
+
+
+def queue_revision(job_id: str, scenes: list[dict], template: str, captions: bool, note: str) -> dict:
+    return _queue_render(job_id, {"scenes": scenes, "template": template, "captions": captions, "note": note[:300]})
 
 
 def restore_version(job_id: str, number: int) -> dict | None:
@@ -212,23 +254,8 @@ def restore_version(job_id: str, number: int) -> dict | None:
     if not v:
         return None
     return _update(job_id, current_version=number, video_url=v["video_url"], thumbnail_url=v["thumbnail_url"],
-                   template=v["template"], captions=v["captions"], scenes=v["scenes"])
-
-
-# ---------- styles ----------
-
-def queue_style(style_id: str) -> None:
-    _queue.put(("style", style_id, {}))
-
-
-def _process_style(style_id: str) -> None:
-    def progress(stage: str, fraction: float) -> None:
-        s = styles.load(style_id)
-        if s:
-            s.update(status="processing", stage=stage, progress=round(fraction * 100))
-            styles.save(s)
-    progress("Starting", 0.01)
-    styles.save(styles.analyze(style_id, progress))
+                   template=v["template"], captions=v["captions"], scenes=v["scenes"], outputs=v.get("outputs"),
+                   checks=v.get("checks"))
 
 
 # ---------- rendering ----------
@@ -240,12 +267,20 @@ def _render_version(job_id: str, scenes: list[dict], template: str, captions: bo
     plan = json.loads((d / "plan.json").read_text(encoding="utf-8"))
     words = json.loads((d / "transcript.json").read_text(encoding="utf-8"))
     number = max([v["number"] for v in job["versions"]], default=0) + 1
-    style = _style_for(template)
-
     write_json({"scenes": scenes, "template": template, "captions": captions, "note": note}, d / f"scenes_v{number}.json")
-    builder = build_th_props if job.get("mode") == "talking_head" else build_props
-    props = builder(job_id, template, plan["beats"], scenes, words, job["duration_seconds"], job.get("language"),
-                    captions, styles.render_style(style) if style else None, sfx=job.get("sfx", True))
+    base, brand = brands.render_look(template)
+    th = job.get("mode") == "talking_head"
+    if th:
+        opts = job.get("th_options") or {}
+        music = {"src": opts["music"], "volume": opts.get("music_volume", 0.5)} if opts.get("music", "none") != "none" else None
+        photos = [{"src": internal_media_url(job_id, p["file"]), "aspect": round(p["width"] / max(1, p["height"]), 4),
+                   "label": p.get("label", "")} for p in plan.get("photos") or []]
+        props = build_th_props(job_id, base, plan["beats"], scenes, words, job["duration_seconds"], job.get("language"),
+                               captions, brand=brand, face_y=plan.get("face_y", 0.36), sfx=job.get("sfx", True),
+                               photos=photos, music=music)
+    else:
+        props = build_props(job_id, base, plan["beats"], scenes, words, job["duration_seconds"], job.get("language"),
+                            captions, brand=brand, sfx=job.get("sfx", True))
     write_json(props, d / f"props_v{number}.json")
     out = d / f"video_v{number}.mp4"
     out.unlink(missing_ok=True)
@@ -257,11 +292,19 @@ def _render_version(job_id: str, scenes: list[dict], template: str, captions: bo
         thumb_url = f"/media/{job_id}/thumb_v{number}.jpg"
     except Exception:  # noqa: BLE001 - optional
         pass
+    report = None
+    if th:
+        _update(job_id, stage="Checking the result")
+        try:
+            report = checks.run(out, plan, scenes, words, job["duration_seconds"], job)
+        except Exception:  # noqa: BLE001 - the report is a bonus, never a failure
+            log.exception("Checks failed for %s", job_id)
     version = {"number": number, "created_at": time.time(), "note": note, "template": template, "captions": captions,
-               "video_url": f"/media/{job_id}/video_v{number}.mp4", "thumbnail_url": thumb_url, "scenes": len(scenes)}
+               "video_url": f"/media/{job_id}/video_v{number}.mp4", "thumbnail_url": thumb_url, "scenes": len(scenes),
+               "checks": report}
     _update(job_id, status="done", stage="Ready", progress=100, versions=job["versions"] + [version], current_version=number,
             video_url=version["video_url"], thumbnail_url=thumb_url, template=template, captions=captions,
-            scenes=len(scenes), pending_render=None)
+            scenes=len(scenes), pending_render=None, checks=report)
 
 
 def _process_talking_head(job_id: str) -> None:
@@ -271,6 +314,15 @@ def _process_talking_head(job_id: str) -> None:
 
     step("pdf")
     pdf_data = extract_data(d / "input.pdf", MAX_PAGES) if (d / "input.pdf").exists() else None
+    opts = job.get("th_options") or {}
+
+    step("photos")
+    photos = []
+    for i, ph in enumerate(opts.get("broll") or []):
+        width, height = tour.prepare_photo(d / ph["input"], d / f"broll_{i}.jpg")
+        photos.append({"file": f"broll_{i}.jpg", "width": width, "height": height, "label": ph.get("label", ""),
+                       "name": ph.get("name", "")})
+        step("photos", (i + 1) / len(opts["broll"]))
 
     step("audio")
     src = next(d.glob("input_video.*"))
@@ -281,13 +333,16 @@ def _process_talking_head(job_id: str) -> None:
     media.speech_wav(src, speech)
 
     step("transcribe")
-    words, language = transcribe(speech, info["duration"], lambda f: step("transcribe", f))
+    words, language = transcribe(speech, info["duration"], lambda f: step("transcribe", f), job.get("speech_language"))
     speech.unlink(missing_ok=True)
     _update(job_id, language=language)
 
     step("video")
-    keep = cuts.keep_intervals(words, info["duration"]) if job.get("cut_silences", True) else None
-    media.make_proxy(src, d / "proxy.mp4", keep, lambda f: step("video", f))
+    found = face.detect(src, info["width"], info["height"], info["duration"])
+    keep, words, dropped = cuts.cut_plan(words, info["duration"], job.get("cut_silences", True),
+                                         opts.get("remove_stumbles", False))
+    media.make_proxy(src, d / "proxy.mp4", keep, lambda f: step("video", f),
+                     crop_x=face.crop_x(found, info["width"], info["height"]), clean_voice=opts.get("clean_audio", False))
     if keep:
         words = cuts.remap_words(words, keep)
     duration = media.audio_duration(d / "proxy.mp4")
@@ -295,11 +350,12 @@ def _process_talking_head(job_id: str) -> None:
     _update(job_id, duration_seconds=round(duration, 2), seconds_removed=round(info["duration"] - duration, 1) if keep else 0)
 
     step("plan")
-    style = _style_for(job["template"])
-    target = min(style["beat_seconds"], 5.0) if style else TH_BEAT_SECONDS
-    beats = make_beats(words, duration, target=target)
-    scenes, planner = plan_talking_head(beats, pdf_data, language, style["hint"] if style else "")
-    write_json({"planner": planner, "beats": beats, "scenes": scenes, "pdf_data": pdf_data, "cuts": keep}, d / "plan.json")
+    beats = make_beats(words, duration, target=TH_BEAT_SECONDS)
+    scenes, planner = plan_talking_head(beats, pdf_data, language)
+    scenes = broll.assign(scenes, beats, photos)
+    write_json({"planner": planner, "beats": beats, "scenes": scenes, "pdf_data": pdf_data, "cuts": keep, "photos": photos,
+                "face": found, "face_y": face.face_y_in_frame(found, info["width"], info["height"]),
+                "stumbles_removed": dropped}, d / "plan.json")
     _update(job_id, scenes=len(scenes), planner=planner)
 
     step("render")
@@ -307,12 +363,106 @@ def _process_talking_head(job_id: str) -> None:
                     progress=lambda f: step("render", f))
 
 
+def _render_tour_version(job_id: str, shots: list[dict], settings: dict, note: str, progress=None) -> None:
+    """Renders every requested format (vertical / horizontal) as one numbered version."""
+    d = job_dir(job_id)
+    job = get_job(job_id)
+    plan = json.loads((d / "tour.json").read_text(encoding="utf-8"))
+    photos = plan["photos"]
+    number = max([v["number"] for v in job["versions"]], default=0) + 1
+    report = progress or (lambda f: _update(job_id, stage="Rendering revision", progress=round(5 + 90 * f, 1)))
+    # "auto" moves are chosen per format; the editor also sees what the main format used.
+    primary = tour.FORMATS[settings["formats"][0]]
+    resolved = tour.resolve_moves(shots, photos, primary[0] / primary[1])
+    settings = {**settings, "music_file": plan.get("music_file")}
+    write_json({"shots": shots, "resolved": [s["move"] for s in resolved], "settings": settings, "note": note},
+               d / f"scenes_v{number}.json")
+
+    url = lambda name: internal_media_url(job_id, name)  # noqa: E731
+    outputs, files = {}, {}
+    formats = settings["formats"]
+    duration = 0.0
+    for i, fmt in enumerate(formats):
+        props = tour.build_props(shots, photos, settings, fmt, url)
+        duration = props["durationInFrames"] / props["fps"]
+        write_json(props, d / f"props_v{number}_{fmt}.json")
+        name = f"video_v{number}.mp4" if i == 0 else f"video_v{number}_{fmt}.mp4"
+        out = d / name
+        out.unlink(missing_ok=True)
+        run_render(d / f"props_v{number}_{fmt}.json", out, lambda f, i=i: report((i + f) / len(formats)))
+        outputs[fmt] = f"/media/{job_id}/{name}"
+        files[fmt] = name
+
+    thumb_url = None
+    try:
+        media.make_thumbnail(d / files[formats[0]], d / f"thumb_v{number}.jpg", min(1.5, duration / 2))
+        thumb_url = f"/media/{job_id}/thumb_v{number}.jpg"
+    except Exception:  # noqa: BLE001 - optional
+        pass
+    version = {"number": number, "created_at": time.time(), "note": note, "template": job["template"], "captions": False,
+               "video_url": outputs[formats[0]], "thumbnail_url": thumb_url, "scenes": len(shots),
+               "outputs": outputs, "files": files}
+    _update(job_id, status="done", stage="Ready", progress=100, versions=job["versions"] + [version], current_version=number,
+            video_url=version["video_url"], thumbnail_url=thumb_url, scenes=len(shots), outputs=outputs,
+            duration_seconds=round(duration, 2), pending_render=None)
+
+
+def _process_tour(job_id: str) -> None:
+    d = job_dir(job_id)
+    job = get_job(job_id)
+    data = job["tour_input"]
+    step = lambda name, f=0.0: _step(job_id, name, f, TOUR_STEPS)  # noqa: E731
+
+    step("photos")
+    photos = []
+    for i, name in enumerate(data["photos"]):
+        width, height = tour.prepare_photo(d / name, d / f"photo_{i}.jpg")
+        photos.append({"file": f"photo_{i}.jpg", "depth": None, "width": width, "height": height, "name": name})
+        step("photos", (i + 1) / len(data["photos"]))
+
+    step("depth")
+    for i, p in enumerate(photos):
+        if depth.estimate(d / p["file"], d / f"depth_{i}.png"):
+            p["depth"] = f"depth_{i}.png"
+        step("depth", (i + 1) / len(photos))
+
+    step("plan")
+    write_json({"photos": photos, "music_file": data.get("music_file"),
+                "depth_model": "midas-v2.1-small" if any(p["depth"] for p in photos) else None}, d / "tour.json")
+    _update(job_id, scenes=len(data["shots"]), planner="depth" if any(p["depth"] for p in photos) else "flat")
+
+    step("render")
+    _render_tour_version(job_id, data["shots"], data["settings"], "First version", progress=lambda f: step("render", f))
+
+
+# Uploads that are only needed to make the first version; later versions use the prepared copies
+# (proxy.mp4, audio.wav, photo_N.jpg, broll_N.jpg). A phone video can be 2 GB, so they are removed
+# once the first version exists.
+_ORIGINALS = ("input_video.*", "input_audio.*", "input_photo_*", "input_broll_*")
+
+
+def _drop_originals(job_id: str) -> None:
+    d = job_dir(job_id)
+    for pattern in _ORIGINALS:
+        for path in d.glob(pattern):
+            path.unlink(missing_ok=True)
+
+
 def _process(job_id: str) -> None:
+    _process_mode(job_id)
+    if (get_job(job_id) or {}).get("status") == "done":
+        _drop_originals(job_id)
+
+
+def _process_mode(job_id: str) -> None:
     d = job_dir(job_id)
     job = get_job(job_id)
     _update(job_id, status="processing", error=None)
     if job.get("mode") == "talking_head":
         _process_talking_head(job_id)
+        return
+    if job.get("mode") == "property_tour":
+        _process_tour(job_id)
         return
 
     _step(job_id, "pdf")
@@ -328,15 +478,14 @@ def _process(job_id: str) -> None:
     _update(job_id, duration_seconds=round(duration, 2))
 
     _step(job_id, "transcribe")
-    words, language = transcribe(speech, duration, lambda f: _step(job_id, "transcribe", f))
+    words, language = transcribe(speech, duration, lambda f: _step(job_id, "transcribe", f), job.get("speech_language"))
     speech.unlink(missing_ok=True)
     (d / "transcript.json").write_text(json.dumps(words, ensure_ascii=False), encoding="utf-8")
     _update(job_id, language=language)
 
     _step(job_id, "plan")
-    style = _style_for(job["template"])
-    beats = make_beats(words, duration, target=style["beat_seconds"] if style else 6.5)
-    scenes, planner = plan_scenes(beats, pdf_data, language, style["hint"] if style else "")
+    beats = make_beats(words, duration, target=6.5)
+    scenes, planner = plan_scenes(beats, pdf_data, language)
     write_json({"planner": planner, "beats": beats, "scenes": scenes, "pdf_data": pdf_data}, d / "plan.json")
     _update(job_id, scenes=len(scenes), planner=planner)
 
@@ -349,29 +498,48 @@ def _worker() -> None:
     while True:
         kind, item_id, payload = _queue.get()
         try:
-            if kind == "style":
-                _process_style(item_id)
-            elif get_job(item_id):
+            if get_job(item_id):
                 if kind == "job":
                     _process(item_id)
                 else:
                     _update(item_id, status="processing", stage="Rendering revision", progress=2)
-                    _render_version(item_id, payload["scenes"], payload["template"], payload["captions"], payload["note"])
+                    if get_job(item_id).get("mode") == "property_tour":
+                        _render_tour_version(item_id, payload["shots"], payload["settings"], payload["note"])
+                    else:
+                        _render_version(item_id, payload["scenes"], payload["template"], payload["captions"], payload["note"])
         except Exception as exc:  # noqa: BLE001
             log.error("%s %s failed:\n%s", kind, item_id, traceback.format_exc())
-            if kind == "style":
-                s = styles.load(item_id)
-                if s:
-                    s.update(status="failed", stage="Failed", error=str(exc)[:800])
-                    styles.save(s)
-            elif get_job(item_id):
+            if get_job(item_id):
                 _update(item_id, status="failed", stage="Failed", error=str(exc)[:1500])
         finally:
             _queue.task_done()
 
 
+def cleanup_old_jobs(max_age_days: float = JOB_RETENTION_DAYS) -> list[str]:
+    """Deletes finished/failed videos not updated for max_age_days (0 = keep forever). Returns their ids."""
+    if max_age_days <= 0:
+        return []
+    cutoff = time.time() - max_age_days * 86400
+    with _lock:
+        old = [j["id"] for j in _jobs.values()
+               if j["status"] in ("done", "failed") and j.get("updated_at", j["created_at"]) < cutoff]
+    removed = [job_id for job_id in old if delete_job(job_id)]
+    if removed:
+        log.info("Deleted %d video(s) older than %g days", len(removed), max_age_days)
+    return removed
+
+
+def _janitor() -> None:
+    while True:
+        try:
+            cleanup_old_jobs()
+        except Exception:  # noqa: BLE001
+            log.error("Cleanup failed:\n%s", traceback.format_exc())
+        time.sleep(3600)
+
+
 def start() -> None:
-    """Loads saved jobs/styles and starts the worker. Work interrupted by a restart is re-queued."""
+    """Loads saved jobs and starts the worker. Work interrupted by a restart is re-queued."""
     for path in sorted(JOBS_DIR.glob("*/job.json")):
         try:
             job = json.loads(path.read_text(encoding="utf-8"))
@@ -388,9 +556,6 @@ def start() -> None:
                 _queue.put(("render", job["id"], job["pending_render"]))
             else:
                 _queue.put(("job", job["id"], {}))
-    for s in styles.list_styles():
-        if s.get("status") in ("queued", "processing"):
-            s.update(status="queued", stage="Waiting in queue", progress=0)
-            styles.save(s)
-            _queue.put(("style", s["id"], {}))
     threading.Thread(target=_worker, name="render-worker", daemon=True).start()
+    if JOB_RETENTION_DAYS > 0:
+        threading.Thread(target=_janitor, name="cleanup", daemon=True).start()

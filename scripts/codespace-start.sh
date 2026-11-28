@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# Starts the local AI and the website inside GitHub Codespaces (runs automatically on every start).
+# Run it by hand to restart:  bash scripts/codespace-start.sh
+set -u
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+LOGS="$ROOT/storage/logs"
+mkdir -p "$LOGS"
+PORT=8000
+
+if [ ! -x "$ROOT/backend/.venv/bin/python" ]; then
+  echo "Setup has not finished yet. Run: bash scripts/codespace-setup.sh"
+  exit 0
+fi
+
+# One-time: English became the default spoken language (setups before that wrote Indonesian).
+if [ ! -f "$ROOT/storage/.default-language-en" ] && [ -f "$ROOT/backend/.env" ]; then
+  sed -i 's/^WHISPER_LANGUAGE=id$/WHISPER_LANGUAGE=en/' "$ROOT/backend/.env"
+  touch "$ROOT/storage/.default-language-en"
+fi
+
+# After "git pull": bring the Python packages and the website up to date. Runs only when the code
+# changed since the last start (takes 1-3 minutes then; otherwise nothing happens).
+STAMP="$ROOT/storage/.built-commit"
+COMMIT=$(git -C "$ROOT" rev-parse HEAD 2>/dev/null || echo unknown)
+if [ "$(cat "$STAMP" 2>/dev/null)" != "$COMMIT" ]; then
+  echo "New code found: updating packages and rebuilding the website (1-3 minutes)..."
+  if "$ROOT/backend/.venv/bin/python" -m pip install -q -r "$ROOT/backend/requirements.txt" \
+    && (cd "$ROOT/renderer" && npm ci --no-audit --no-fund --loglevel=error) \
+    && (cd "$ROOT/frontend" && npm ci --no-audit --no-fund --loglevel=error && npm run build >"$LOGS/frontend-build.log" 2>&1); then
+    echo "$COMMIT" > "$STAMP"
+  else
+    echo "  [!] Updating failed; see $LOGS/frontend-build.log. The previous version keeps running."
+  fi
+fi
+
+if command -v ollama >/dev/null 2>&1 && ! curl -s -m 2 http://127.0.0.1:11434/api/version >/dev/null; then
+  setsid nohup ollama serve >"$LOGS/ollama.log" 2>&1 < /dev/null &
+fi
+
+pkill -f "uvicorn app.main:app" 2>/dev/null || true
+sleep 1
+cd "$ROOT/backend"
+setsid nohup .venv/bin/python -m uvicorn app.main:app --host 0.0.0.0 --port "$PORT" \
+  >"$LOGS/server.out.log" 2>"$LOGS/server.log" < /dev/null &
+
+for _ in $(seq 1 60); do
+  curl -s -m 2 "http://127.0.0.1:$PORT/api/health" >/dev/null && break
+  sleep 1
+done
+
+# Make the link openable without a GitHub login (the website still asks for its own password).
+if [ -n "${CODESPACE_NAME:-}" ] && command -v gh >/dev/null 2>&1; then
+  gh codespace ports visibility "$PORT:public" -c "$CODESPACE_NAME" >/dev/null 2>&1 || true
+fi
+
+PW=$(grep -E '^APP_PASSWORD=' "$ROOT/backend/.env" 2>/dev/null | cut -d= -f2-)
+if [ -n "${CODESPACE_NAME:-}" ]; then
+  URL="https://$CODESPACE_NAME-$PORT.${GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN:-app.github.dev}"
+else
+  URL="http://localhost:$PORT"
+fi
+printf '%s\nPassword: %s\n' "$URL" "$PW" > "$ROOT/LINK-WEBSITE.txt"
+printf '\n\033[32m  WEBSITE:  %s\n  Password: %s\033[0m\n  (also saved in LINK-WEBSITE.txt)\n\n' "$URL" "$PW"

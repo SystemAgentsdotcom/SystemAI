@@ -1,41 +1,47 @@
 """HTTP API for video jobs, revisions and versions."""
 from __future__ import annotations
 
-import hmac
 import json
 import shutil
 import threading
 import time
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from app.config import APP_PASSWORD, MAX_UPLOAD_MB, MAX_VIDEO_MB
-from app.services import jobs, revise
+from app import auth
+from app.auth import require_password
+from app.config import APP_PASSWORD, MAX_UPLOAD_MB, MAX_VIDEO_MB, MIN_FREE_DISK_MB
+from app.services import broll, jobs, revise, tour
 
 AUDIO_EXTS = {".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac"}
 VIDEO_EXTS = {".mp4", ".mov", ".m4v", ".webm", ".mkv"}
 CHUNK = 1024 * 1024
 
 
-def require_password(x_app_password: str = Header(default="")) -> None:
-    if APP_PASSWORD and not hmac.compare_digest(x_app_password.encode(), APP_PASSWORD.encode()):
-        raise HTTPException(status_code=401, detail="Wrong password.")
-
-
 router = APIRouter(prefix="/api", dependencies=[Depends(require_password)])
+# Routes that must work without being signed in.
+public = APIRouter(prefix="/api")
+
+
+def _disk_full(path: Path) -> bool:
+    return MIN_FREE_DISK_MB > 0 and shutil.disk_usage(path).free < MIN_FREE_DISK_MB * CHUNK
 
 
 async def save_upload(upload: UploadFile, dst: Path, max_mb: int = MAX_UPLOAD_MB) -> None:
     limit = max_mb * CHUNK
     size = 0
+    chunks = 0
     with dst.open("wb") as f:
         while chunk := await upload.read(CHUNK):
             size += len(chunk)
+            chunks += 1
             if size > limit:
                 raise HTTPException(status_code=413, detail=f"{upload.filename} is larger than {max_mb} MB.")
+            if chunks % 64 == 0 and _disk_full(dst.parent):  # check about every 64 MB
+                raise HTTPException(status_code=507, detail="The server's disk is almost full. Delete old videos and try again.")
             f.write(chunk)
     if size == 0:
         raise HTTPException(status_code=400, detail=f"{upload.filename} is empty.")
@@ -49,8 +55,20 @@ def _job_or_404(job_id: str) -> dict:
 
 
 @router.get("/auth/check")
-def auth_check():
+def auth_check(request: Request, response: Response):
+    """Confirms the password and gives the browser a session cookie, so video players, thumbnails
+    and download links (which cannot send headers) work too."""
+    if APP_PASSWORD:
+        value, max_age = auth.make_session()
+        response.set_cookie(auth.COOKIE_NAME, value, max_age=max_age, httponly=True, samesite="lax",
+                            secure=request.url.scheme == "https", path="/")
+        auth.clear_failures(auth.client_ip(request))
     return {"ok": True}
+
+
+@public.post("/auth/logout", status_code=204)
+def logout(response: Response):
+    response.delete_cookie(auth.COOKIE_NAME, path="/")
 
 
 @router.get("/jobs")
@@ -69,12 +87,30 @@ async def create_job(
     captions: bool = Form(True),
     cut_silences: bool = Form(True),
     sfx: bool = Form(True),
+    photos: list[UploadFile] | None = File(None),
+    music: UploadFile | None = File(None),
+    tour_options: str = Form(""),
+    remove_stumbles: bool = Form(True),
+    clean_audio: bool = Form(True),
+    music_track: str = Form("none"),
+    music_volume: float = Form(0.5),
+    photo_labels: str = Form(""),
+    language: str = Form(""),
 ):
-    """mode=voiceover needs `audio`; mode=talking_head needs `video` (the raw footage)."""
+    """mode=voiceover needs `audio`; mode=talking_head needs `video` (the raw footage), with optional
+    listing `photos` for B-roll (+ `photo_labels` = JSON list of short labels, one per photo),
+    `remove_stumbles`, `clean_audio`, `music_track` ("none" or "builtin:<track>") and `music_volume`;
+    `language` = spoken language ("id", "en", "auto"; empty = the server setting);
+    mode=property_tour needs `photos` (in upload order), optional `music`, and `tour_options`
+    = JSON {"shots": [{photo, move, duration, intensity}], "settings": {...}}."""
+    if mode == "property_tour":
+        return await _create_tour(title, photos or [], music, tour_options)
     if mode not in ("voiceover", "talking_head"):
         raise HTTPException(status_code=400, detail="Unknown mode.")
     if not jobs.valid_template(template):
-        raise HTTPException(status_code=400, detail="Unknown style.")
+        raise HTTPException(status_code=400, detail="That brand kit no longer exists. Pick another one.")
+    if language not in SPEECH_LANGUAGES:
+        raise HTTPException(status_code=400, detail="Unknown language.")
     if pdf is not None and not pdf.filename:
         pdf = None
     if pdf is not None and Path(pdf.filename or "").suffix.lower() != ".pdf":
@@ -83,11 +119,29 @@ async def create_job(
     if main is None or not main.filename:
         raise HTTPException(status_code=400, detail="Upload the talking-head video." if mode == "talking_head" else "Upload the voice-over.")
     ext = Path(main.filename).suffix.lower()
+    broll_photos = [p for p in (photos or []) if p.filename] if mode == "talking_head" else []
+    if len(broll_photos) > broll.MAX_PHOTOS:
+        raise HTTPException(status_code=400, detail=f"Upload at most {broll.MAX_PHOTOS} property photos.")
+    for p in broll_photos:
+        if Path(p.filename).suffix.lower() not in tour.IMAGE_EXTS:
+            raise HTTPException(status_code=400, detail=f"{p.filename}: photos must be JPG, PNG or WEBP.")
+    try:
+        labels = json.loads(photo_labels) if photo_labels.strip() else []
+        if not isinstance(labels, list):
+            raise ValueError
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid photo labels.") from exc
+    track = music_track if music_track == "none" or (
+        music_track.startswith("builtin:") and music_track[8:] in tour.music_tracks()) else None
+    if track is None:
+        raise HTTPException(status_code=400, detail="Unknown music track.")
     if mode == "talking_head" and ext not in VIDEO_EXTS:
         raise HTTPException(status_code=400, detail="The video must be MP4, MOV, M4V, WEBM or MKV.")
     if mode == "voiceover" and ext not in AUDIO_EXTS:
         raise HTTPException(status_code=400, detail="Audio must be MP3, WAV, M4A, AAC, OGG or FLAC.")
 
+    if _disk_full(jobs.JOBS_DIR):
+        raise HTTPException(status_code=507, detail="The server's disk is almost full. Delete old videos and try again.")
     job_id = jobs.new_job_id()
     d = jobs.job_dir(job_id)
     d.mkdir(parents=True)
@@ -96,13 +150,133 @@ async def create_job(
             await save_upload(pdf, d / "input.pdf")
         if mode == "talking_head":
             await save_upload(main, d / f"input_video{ext}", MAX_VIDEO_MB)
+            for i, p in enumerate(broll_photos):
+                dst = d / f"input_broll_{i}{Path(p.filename).suffix.lower()}"
+                await save_upload(p, dst)
+                _check_image(dst, p.filename)
         else:
             await save_upload(main, d / f"input_audio{ext}")
     except HTTPException:
         shutil.rmtree(d, ignore_errors=True)
         raise
     name = title.strip()[:120] or Path(main.filename).stem
-    return jobs.create_job(job_id, name, template, pdf.filename if pdf else "", main.filename, captions, mode, cut_silences, sfx)
+    th_options = None
+    if mode == "talking_head":
+        th_options = {
+            "remove_stumbles": remove_stumbles,
+            "clean_audio": clean_audio,
+            "music": track,
+            "music_volume": round(min(1.0, max(0.05, music_volume)), 2),
+            "broll": [{"input": f"input_broll_{i}{Path(p.filename).suffix.lower()}", "name": p.filename,
+                       "label": (str(labels[i]).strip()[:40] if i < len(labels) and str(labels[i]).strip()
+                                 else broll.label_from_filename(p.filename))}
+                      for i, p in enumerate(broll_photos)],
+        }
+    return jobs.create_job(job_id, name, template, pdf.filename if pdf else "", main.filename, captions, mode, cut_silences, sfx,
+                           th_options=th_options, language=language or None)
+
+
+MUSIC_EXTS = {".mp3", ".wav", ".m4a", ".aac", ".ogg"}
+SPEECH_LANGUAGES = ("", "auto", "id", "en")
+
+
+def _check_image(path: Path, filename: str) -> None:
+    """Pillow must be able to open the photo (catches renamed or broken files before the job starts)."""
+    try:
+        from PIL import Image
+        with Image.open(path) as im:
+            im.verify()
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=f"{filename} is not a readable image.") from exc
+
+
+async def _create_tour(title: str, photos: list[UploadFile], music: UploadFile | None, options: str) -> dict:
+    photos = [p for p in photos if p.filename]
+    if not photos:
+        raise HTTPException(status_code=400, detail="Upload at least one photo.")
+    if len(photos) > tour.MAX_PHOTOS:
+        raise HTTPException(status_code=400, detail=f"Upload at most {tour.MAX_PHOTOS} photos.")
+    for p in photos:
+        if Path(p.filename).suffix.lower() not in tour.IMAGE_EXTS:
+            raise HTTPException(status_code=400, detail=f"{p.filename}: photos must be JPG, PNG or WEBP.")
+    if music is not None and not music.filename:
+        music = None
+    if music is not None and Path(music.filename).suffix.lower() not in MUSIC_EXTS:
+        raise HTTPException(status_code=400, detail="Music must be MP3, WAV, M4A, AAC or OGG.")
+    try:
+        opts = json.loads(options) if options.strip() else {}
+        if not isinstance(opts, dict):
+            raise ValueError
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid tour settings.") from exc
+    if _disk_full(jobs.JOBS_DIR):
+        raise HTTPException(status_code=507, detail="The server's disk is almost full. Delete old videos and try again.")
+
+    job_id = jobs.new_job_id()
+    d = jobs.job_dir(job_id)
+    d.mkdir(parents=True)
+    names = []
+    try:
+        for i, p in enumerate(photos):
+            name = f"input_photo_{i}{Path(p.filename).suffix.lower()}"
+            await save_upload(p, d / name)
+            names.append(name)
+        music_file = None
+        if music is not None:
+            music_file = f"input_music{Path(music.filename).suffix.lower()}"
+            await save_upload(music, d / music_file)
+        for name, p in zip(names, photos):
+            _check_image(d / name, p.filename)
+    except HTTPException:
+        shutil.rmtree(d, ignore_errors=True)
+        raise
+    settings = tour.clean_settings(opts.get("settings"), has_music_upload=music_file is not None)
+    shots = tour.clean_shots(opts.get("shots"), len(names))
+    tour_input = {"photos": names, "shots": shots, "settings": settings, "music_file": music_file}
+    name = title.strip()[:120] or "Property tour"
+    return jobs.create_job(job_id, name, "modern", "", photos[0].filename, False, "property_tour", False,
+                           settings["sfx"], tour_input=tour_input)
+
+
+@router.get("/tour/options")
+def tour_options():
+    return {"moves": tour.MOVES, "transitions": tour.TRANSITIONS, "looks": tour.LOOKS, "formats": list(tour.FORMATS),
+            "music": tour.music_tracks(), "max_photos": tour.MAX_PHOTOS, "defaults": tour.DEFAULT_SETTINGS}
+
+
+class TourEdit(BaseModel):
+    shots: list[dict]
+    settings: dict
+    note: str = ""
+
+
+@router.get("/jobs/{job_id}/tour")
+def get_tour(job_id: str):
+    job = _job_or_404(job_id)
+    if job.get("mode") != "property_tour":
+        raise HTTPException(status_code=409, detail="This video is not a property tour.")
+    if not job.get("current_version"):
+        raise HTTPException(status_code=409, detail="The first version is not finished yet.")
+    data = jobs.tour_data(job_id)
+    photos = [{"index": i, "url": f"/media/{job_id}/{p['file']}", "width": p["width"], "height": p["height"],
+               "depth": bool(p.get("depth")), "name": p.get("name", "")} for i, p in enumerate(data["photos"])]
+    settings = {k: v for k, v in data["settings"].items() if k != "music_file"}
+    return {"photos": photos, "shots": data["shots"], "resolved": data["resolved"], "settings": settings,
+            "has_music_upload": bool(data["settings"].get("music_file"))}
+
+
+@router.post("/jobs/{job_id}/tour", status_code=202)
+def edit_tour(job_id: str, body: TourEdit):
+    job = _job_or_404(job_id)
+    if job.get("mode") != "property_tour" or not job.get("current_version"):
+        raise HTTPException(status_code=409, detail="This video cannot be edited as a tour yet.")
+    data = jobs.tour_data(job_id)
+    shots = tour.clean_shots(body.shots, len(data["photos"]))
+    settings = tour.clean_settings(body.settings, has_music_upload=bool(data["settings"].get("music_file")))
+    try:
+        return jobs.queue_tour_revision(job_id, shots, settings, body.note or "Tour edit")
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @router.get("/jobs/{job_id}")
@@ -125,13 +299,19 @@ def delete_job(job_id: str):
 
 
 @router.get("/jobs/{job_id}/download")
-def download(job_id: str):
+def download(job_id: str, format: str = ""):
+    """format: "vertical" / "horizontal" for property tours rendered in both; empty = main video."""
     job = _job_or_404(job_id)
-    path = jobs.job_dir(job_id) / f"video_v{job.get('current_version')}.mp4"
+    name = f"video_v{job.get('current_version')}.mp4"
+    version = next((v for v in job.get("versions", []) if v["number"] == job.get("current_version")), None)
+    if format and version and format in (version.get("files") or {}):
+        name = version["files"][format]
+    path = jobs.job_dir(job_id) / name
     if job["status"] != "done" or not path.exists():
         raise HTTPException(status_code=404, detail="The video is not ready yet.")
     safe = "".join(c for c in job["title"] if c.isalnum() or c in " -_").strip() or "video"
-    return FileResponse(path, media_type="video/mp4", filename=f"{safe} v{job['current_version']}.mp4")
+    suffix = f" {format}" if format and version and format in (version.get("files") or {}) else ""
+    return FileResponse(path, media_type="video/mp4", filename=f"{safe} v{job['current_version']}{suffix}.mp4")
 
 
 # ---------- scenes & revisions ----------
@@ -139,6 +319,8 @@ def download(job_id: str):
 @router.get("/jobs/{job_id}/plan")
 def get_plan(job_id: str):
     job = _job_or_404(job_id)
+    if job.get("mode") == "property_tour":
+        raise HTTPException(status_code=409, detail="Property tours are edited with the tour editor.")
     if not job.get("current_version"):
         raise HTTPException(status_code=409, detail="The first version is not finished yet.")
     data = jobs.plan_data(job_id)
@@ -148,11 +330,51 @@ def get_plan(job_id: str):
         "look": data["look"],
         "templates": jobs.template_names(),
         "mode": data["mode"],
+        # B-roll photos of a talking-head video (for the scene editor's photo picker).
+        "photos": [{"url": f"/media/{job_id}/{p['file']}", "label": p.get("label", "")} for p in data["photos"]],
     }
 
 
+# Prepared "Ask AI" revisions, one per job. Kept in memory and in proposal.json so a restart
+# does not lose a revision that is ready to apply.
 _proposals: dict[str, dict] = {}
 _proposal_lock = threading.Lock()
+
+
+def _proposal_file(job_id: str) -> Path:
+    return jobs.job_dir(job_id) / "proposal.json"
+
+
+def _get_proposal(job_id: str) -> dict | None:
+    """Call with _proposal_lock held."""
+    if job_id in _proposals:
+        return _proposals[job_id]
+    path = _proposal_file(job_id)
+    if not path.exists():
+        return None
+    try:
+        state = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        return None
+    if state.get("status") == "thinking":  # the server restarted while the AI was working
+        state = {"status": "failed", "error": "The server restarted. Send the request again.",
+                 "instruction": state.get("instruction", "")}
+    _proposals[job_id] = state
+    return state
+
+
+def _set_proposal(job_id: str, state: dict | None) -> None:
+    """Call with _proposal_lock held. None removes it."""
+    path = _proposal_file(job_id)
+    if state is None:
+        _proposals.pop(job_id, None)
+        path.unlink(missing_ok=True)
+        return
+    _proposals[job_id] = state
+    if path.parent.exists():
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(path)
 
 
 class ReviseRequest(BaseModel):
@@ -163,42 +385,47 @@ def _run_proposal(job_id: str, instruction: str) -> None:
     try:
         data = jobs.plan_data(job_id)
         result = revise.propose(instruction, data["beats"], data["scenes"], data["look"], data["pdf_data"],
-                                data["language"], jobs.template_names(), data["mode"])
+                                data["language"], jobs.template_names(), data["mode"],
+                                jobs.template_labels())
         state = {"status": "ready", **result}
     except Exception as exc:  # noqa: BLE001
         state = {"status": "failed", "error": str(exc)[:500], "instruction": instruction}
     state["finished_at"] = time.time()
     with _proposal_lock:
-        _proposals[job_id] = state
+        _set_proposal(job_id, state)
 
 
 @router.post("/jobs/{job_id}/revise", status_code=202)
 def start_revision(job_id: str, body: ReviseRequest):
     job = _job_or_404(job_id)
+    if job.get("mode") == "property_tour":
+        raise HTTPException(status_code=409, detail="Property tours are edited with the tour editor.")
     if job["status"] != "done":
         raise HTTPException(status_code=409, detail="Wait until the video is finished before revising it.")
     instruction = body.instruction.strip()
     if len(instruction) < 3:
         raise HTTPException(status_code=400, detail="Describe what should change.")
     with _proposal_lock:
-        if _proposals.get(job_id, {}).get("status") == "thinking":
+        if (_get_proposal(job_id) or {}).get("status") == "thinking":
             raise HTTPException(status_code=409, detail="A revision is already being prepared.")
-        _proposals[job_id] = {"status": "thinking", "instruction": instruction[:1000], "started_at": time.time()}
+        state = {"status": "thinking", "instruction": instruction[:1000], "started_at": time.time()}
+        _set_proposal(job_id, state)
     threading.Thread(target=_run_proposal, args=(job_id, instruction[:1000]), daemon=True).start()
-    return _proposals[job_id]
+    return state
 
 
 @router.get("/jobs/{job_id}/revise")
 def get_revision(job_id: str):
     _job_or_404(job_id)
     with _proposal_lock:
-        return _proposals.get(job_id, {"status": "none"})
+        return _get_proposal(job_id) or {"status": "none"}
 
 
 @router.delete("/jobs/{job_id}/revise", status_code=204)
 def discard_revision(job_id: str):
+    _job_or_404(job_id)
     with _proposal_lock:
-        _proposals.pop(job_id, None)
+        _set_proposal(job_id, None)
 
 
 class VersionRequest(BaseModel):
@@ -211,11 +438,12 @@ class VersionRequest(BaseModel):
 
 @router.post("/jobs/{job_id}/versions", status_code=202)
 def create_version(job_id: str, body: VersionRequest):
-    _job_or_404(job_id)
+    if _job_or_404(job_id).get("mode") == "property_tour":
+        raise HTTPException(status_code=409, detail="Property tours are edited with the tour editor.")
     data = jobs.plan_data(job_id)
     if body.from_proposal:
         with _proposal_lock:
-            prop = _proposals.get(job_id)
+            prop = _get_proposal(job_id)
         if not prop or prop.get("status") != "ready":
             raise HTTPException(status_code=409, detail="There is no prepared revision to apply.")
         scenes, template, captions, note = prop["scenes"], prop["template"], prop["captions"], prop["instruction"]
@@ -227,13 +455,17 @@ def create_version(job_id: str, body: VersionRequest):
         captions = data["look"]["captions"] if body.captions is None else body.captions
         note = body.note or "Manual edit"
     if not jobs.valid_template(template):
-        raise HTTPException(status_code=400, detail="Unknown style.")
+        if template != data["look"]["template"]:
+            raise HTTPException(status_code=400, detail="That brand kit no longer exists. Pick another one.")
+        # The video's own kit was deleted (or it used a removed reference style): keep editing it
+        # with the default kit instead of refusing every change.
+        template = jobs.fallback_template()
     try:
         job = jobs.queue_revision(job_id, scenes, template, captions, note)
     except RuntimeError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     with _proposal_lock:
-        _proposals.pop(job_id, None)
+        _set_proposal(job_id, None)
     return job
 
 

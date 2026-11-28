@@ -5,7 +5,8 @@ import type { Accent } from "../motion/types";
 import { Backdrop } from "../motion/Backdrop";
 import { SceneSwitch } from "../motion/Scenes";
 import { CLAMP, decimalsOf, EASE, formatValue } from "../motion/util";
-import { getTheme, themeFromStyle, type Theme } from "../themes";
+import { resolveTheme, type Theme } from "../themes";
+import { BrollShot, MusicBed } from "./Broll";
 import { KineticCaptions } from "./Captions";
 import type { Layout, THProps, THScene } from "./types";
 
@@ -16,6 +17,7 @@ import type { Layout, THProps, THScene } from "./types";
  *   speaker_stat  + a floating white number card
  *   split         graphic panel on top, speaker framed in the bottom half
  *   cutaway       full-screen panel, the spoken words appear big one at a time
+ *   broll         a listing photo full screen (slow camera move + room label), voice and captions continue
  * Layout changes are eased over a few frames so cuts feel edited, not jumpy.
  */
 
@@ -28,6 +30,8 @@ type Camera = { winTop: number; winH: number; vidY: number; scale: number; video
 const cameraFor = (layout: Layout, index: number, faceY: number): Camera => {
   if (layout === "split") return { winTop: H / 2, winH: H / 2, vidY: -(faceY - 0.25) * H, scale: 1, videoOpacity: 1 };
   if (layout === "cutaway") return { winTop: 0, winH: H, vidY: 0, scale: 1.08, videoOpacity: 0 };
+  // The photo covers the speaker; keep the footage still underneath so it fades back cleanly.
+  if (layout === "broll") return { winTop: 0, winH: H, vidY: 0, scale: 1.04, videoOpacity: 1 };
   // Alternate framings so consecutive speaker beats feel like different shots.
   const punch = [1.0, 1.12, 1.05][index % 3];
   return { winTop: 0, winH: H, vidY: 0, scale: punch, videoOpacity: 1 };
@@ -201,8 +205,17 @@ const Cutaway: React.FC<{ scene: THScene; theme: Theme; words: THProps["words"];
 
 // ---------- composition ----------
 
-export const TalkingHead: React.FC<THProps> = ({ template, style, locale, videoSrc, faceY, showCaptions, sfx = true, scenes, words, durationInFrames }) => {
-  const theme = style ? themeFromStyle(style) : getTheme(template);
+/** Caption centre (px) that keeps the words off the speaker's face. */
+const captionYFor = (layout: Layout, faceY: number) => {
+  if (layout === "split") return H * 0.865;
+  if (layout === "broll") return H * 0.8;
+  if (faceY > 0.5) return H * 0.24; // face low in the frame: captions go above it
+  const below = Math.min(H * 0.8, (faceY + 0.22) * H);
+  return Math.max(layout === "speaker_icon" ? H * 0.6 : H * 0.62, below);
+};
+
+export const TalkingHead: React.FC<THProps> = ({ template, brand, locale, videoSrc, faceY, showCaptions, sfx = true, scenes, words, durationInFrames, photos = [], music }) => {
+  const theme = resolveTheme(template, brand);
   const frame = useCurrentFrame();
   const idx = useSceneIndex(scenes);
   const layout = scenes[idx]?.layout ?? "speaker";
@@ -213,7 +226,9 @@ export const TalkingHead: React.FC<THProps> = ({ template, style, locale, videoS
     return set;
   }, [scenes]);
 
-  const captionY = layout === "split" ? H * 0.865 : layout === "speaker_icon" ? H * 0.6 : H * 0.62;
+  const captionY = captionYFor(layout, faceY);
+  // Icon chips and stickers sit under the captions, or above the face when the face is low.
+  const accentTop = faceY > 0.5 ? H * 0.32 : Math.max(H * 0.67, captionY + 110);
 
   return (
     <AbsoluteFill style={{ backgroundColor: "#000", fontFamily: theme.bodyFont }}>
@@ -229,6 +244,10 @@ export const TalkingHead: React.FC<THProps> = ({ template, style, locale, videoS
         if (scene.layout === "cutaway") {
           return <Sequence key={i} from={scene.startFrame} durationInFrames={len} name={name}><Cutaway scene={scene} theme={theme} words={words} emphasisWords={emphasisWords} /></Sequence>;
         }
+        if (scene.layout === "broll") {
+          const photo = photos[scene.photo ?? -1];
+          return photo ? <Sequence key={i} from={scene.startFrame} durationInFrames={scene.durationInFrames} name={name}><BrollShot scene={scene} photo={photo} theme={theme} /></Sequence> : null;
+        }
         if (scene.layout === "speaker_stat") {
           return <Sequence key={i} from={scene.startFrame} durationInFrames={scene.durationInFrames} name={name}><StatCard scene={scene} theme={theme} locale={locale} /></Sequence>;
         }
@@ -238,13 +257,13 @@ export const TalkingHead: React.FC<THProps> = ({ template, style, locale, videoS
       {/* Icon chips, word stickers and number badges pop in on their words (speaker shots only). */}
       {scenes.map((scene, i) => {
         const list = scene.layout.startsWith("speaker") ? accentsOf(scene) : [];
-        return list.length ? <AccentRow key={`a${i}`} accents={list} theme={theme} top={H * 0.67} endFrame={scene.startFrame + scene.durationInFrames} /> : null;
+        return list.length ? <AccentRow key={`a${i}`} accents={list} theme={theme} top={accentTop} endFrame={scene.startFrame + scene.durationInFrames} /> : null;
       })}
 
       {sfx &&
         scenes.map((scene, i) => {
           const prev = scenes[i - 1];
-          const big = (l: string | undefined) => l === "split" || l === "cutaway";
+          const big = (l: string | undefined) => l === "split" || l === "cutaway" || l === "broll";
           const out: React.ReactNode[] = [];
           if (i > 0 && (big(scene.layout) || big(prev?.layout)) && scene.layout !== prev?.layout) out.push(<Sfx key="w" at={scene.startFrame - 6} sound="whoosh" volume={0.2} />);
           if (scene.layout === "speaker_stat") out.push(<Sfx key="c" at={scene.cueFrame ?? scene.startFrame} sound="swish" volume={0.28} />);
@@ -255,6 +274,8 @@ export const TalkingHead: React.FC<THProps> = ({ template, style, locale, videoS
               .forEach((w, j) => out.push(<Sfx key={`t${j}`} at={w.startFrame} sound="tick" volume={0.12} />));
           return <React.Fragment key={`s${i}`}>{out}</React.Fragment>;
         })}
+
+      {music && <MusicBed music={music} words={words} durationInFrames={durationInFrames} />}
 
       {showCaptions && <KineticCaptions words={words} theme={theme} emphasisWords={emphasisWords} y={captionY} hidden={layout === "cutaway"} />}
 

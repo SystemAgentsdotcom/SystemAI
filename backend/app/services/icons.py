@@ -56,6 +56,36 @@ SYNONYMS = {
     "photos": "image", "strategy": "route", "plan": "list-checks", "steps": "list-checks", "check": "circle-check", "done": "circle-check",
 }
 
+# Real-estate vocabulary (Indonesian and English); checked before the fuzzy search, so rooms and
+# listing terms always get the obvious icon ("kamar tidur" is a bed, not a park).
+SYNONYMS.update({
+    "kamar": "bed-double", "tidur": "bed-double", "bedroom": "bed-double", "bed": "bed-double", "beds": "bed-double",
+    "mandi": "bath", "bathroom": "bath", "bathtub": "bath", "shower": "bath", "toilet": "toilet", "wc": "toilet",
+    "dapur": "chef-hat", "masak": "cooking-pot", "kompor": "cooking-pot", "pantry": "chef-hat",
+    "kolam": "waves-ladder", "renang": "waves-ladder", "swimming": "waves-ladder",
+    "garasi": "car", "carport": "car", "parkir": "car", "parking": "car", "mobil": "car",
+    "taman": "trees", "halaman": "trees", "kebun": "trees", "backyard": "trees", "yard": "trees",
+    "tamu": "sofa", "living": "sofa", "sofa": "sofa", "balkon": "sun", "teras": "sun", "balcony": "sun", "terrace": "sun",
+    "lokasi": "map-pin", "lokasinya": "map-pin", "akses": "route", "tol": "route", "jalan": "route", "highway": "route",
+    "sekolah": "school", "kampus": "school", "rumahsakit": "hospital", "hospital": "hospital", "mall": "shopping-bag",
+    "belanja": "shopping-bag", "pasar": "store", "stasiun": "train-front", "station": "train-front", "bandara": "plane", "airport": "plane",
+    "cicilan": "calendar-check", "angsuran": "calendar-check", "installment": "calendar-check", "kpr": "landmark",
+    "dp": "wallet", "uang muka": "wallet", "downpayment": "wallet", "harganya": "tag", "murah": "badge-percent",
+    "promo": "badge-percent", "diskon": "badge-percent", "luas": "ruler", "ukuran": "ruler", "size": "ruler",
+    "tanah": "land-plot", "lahan": "land-plot", "land": "land-plot", "lantai": "layers", "floor": "layers",
+    "floors": "layers", "storey": "layers", "lemari": "shirt", "closet": "shirt", "wardrobe": "shirt", "ac": "air-vent",
+    "listrik": "zap", "water": "droplets", "keamanan": "cctv", "security": "cctv", "cctv": "cctv",
+    "aman": "shield-check", "gym": "dumbbell", "fitness": "dumbbell", "pemandangan": "mountain", "view": "mountain",
+    "sertifikat": "file-pen-line", "shm": "file-pen-line", "certificate": "file-pen-line", "kunci": "key", "investasi": "chart-line",
+    "sewa": "hand-coins", "rent": "hand-coins", "rental": "hand-coins", "pagar": "fence", "gerbang": "fence", "villa": "tree-palm",
+    "pantai": "tree-palm", "beach": "tree-palm", "apartemen": "building", "cluster": "house", "perumahan": "house", "hunian": "house",
+})
+
+
+def _strip_nya(w: str) -> str:
+    """Indonesian "-nya" (dapurnya → dapur), when the rest is still a word."""
+    return w[:-3] if len(w) > 6 and w.endswith("nya") else w
+
 
 @lru_cache(maxsize=1)
 def _index() -> dict[str, list[str]]:
@@ -69,6 +99,7 @@ def exists(name: str) -> bool:
 def _tokens(text: str) -> list[str]:
     out = []
     for w in re.findall(r"[a-zA-Z]+", (text or "").lower()):
+        w = _strip_nya(w)
         out.append(w)
         if len(w) > 4 and w.endswith("s"):
             out.append(w[:-1])
@@ -79,8 +110,8 @@ def strict(word: str) -> str | None:
     """Icon only for an unambiguous word (synonym, icon name, or the icon's main tag); else None.
     Used for automatic accents, where a loose match (e.g. "expense" → bitcoin) would look wrong."""
     index = _index()
-    w = re.sub(r"[^a-z]", "", (word or "").lower())
-    if len(w) < 3:
+    w = _strip_nya(re.sub(r"[^a-z]", "", (word or "").lower()))
+    if len(w) < 2 or (len(w) < 3 and w not in SYNONYMS):
         return None
     for v in (w, w[:-1] if len(w) > 4 and w.endswith("s") else None):
         if not v:

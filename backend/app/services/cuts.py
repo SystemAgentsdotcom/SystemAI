@@ -1,28 +1,129 @@
-"""Silence removal for talking-head footage, based on Whisper word timings."""
+"""Talking-head cleanup based on Whisper word timings: pause removal, and dropping stumbles,
+filler sounds and retakes (a sentence started, abandoned and said again: only the last take stays)."""
 from __future__ import annotations
+
+import re
+from difflib import SequenceMatcher
 
 PAD_BEFORE = 0.12   # keep a little air before a word
 PAD_AFTER = 0.18    # and after it
 MERGE_GAP = 0.40    # shorter pauses stay (natural rhythm)
 MIN_SAVING = 0.6    # don't bother cutting if it saves less than this
 
+PHRASE_GAP = 0.35   # a pause this long (or a comma / full stop) ends a phrase
+STUTTER_GAP = 0.5   # "the the" said within this time is a stutter
+MAX_RETAKE_WORDS = 14  # longer phrases are real sentences, not abandoned starts
+FILLERS = {"eh", "em", "emm", "ehm", "uh", "uhm", "um", "umm", "erm", "hmm", "mm", "mmm", "ah", "eee", "eeh"}
 
-def keep_intervals(words: list[dict], duration: float) -> list[tuple[float, float]] | None:
-    """Intervals of the original video to keep, or None when cutting isn't worth it."""
+
+def _norm(text: str) -> str:
+    return re.sub(r"[^\w]", "", text.lower())
+
+
+def _phrases(words: list[dict]) -> list[list[int]]:
+    """Indexes of words grouped into phrases (split on pauses and punctuation)."""
+    out: list[list[int]] = []
+    cur: list[int] = []
+    for i, w in enumerate(words):
+        if cur and w["start"] - words[cur[-1]]["end"] > PHRASE_GAP:
+            out.append(cur)
+            cur = []
+        cur.append(i)
+        if re.search(r"[.,!?;:…—-]$", w["text"]):
+            out.append(cur)
+            cur = []
+    if cur:
+        out.append(cur)
+    return out
+
+
+def _is_retake(a: list[str], b: list[str]) -> bool:
+    """True when phrase a looks like an abandoned first try of phrase b."""
+    if not a or len(b) < 2 or len(a) > MAX_RETAKE_WORDS:
+        return False
+    k = min(len(a), 3)
+    if k >= 2 and b[:k] == a[:k]:
+        return True
+    if len(a) == 1:
+        return a[0] == b[0] and len(a[0]) >= 2
+    # Same start reworded a little ("rumah ini memiliki" → "rumah ini punya tiga kamar").
+    return len(a) >= 3 and a[0] == b[0] and SequenceMatcher(None, a, b[: len(a)]).ratio() >= 0.75
+
+
+def find_stumbles(words: list[dict]) -> set[int]:
+    """Indexes of words to drop: filler sounds, stutters and abandoned takes."""
+    drop: set[int] = set()
+    tokens = [_norm(w["text"]) for w in words]
+    for i, t in enumerate(tokens):
+        if t in FILLERS:
+            drop.add(i)
+        elif (i + 1 < len(words) and t and t == tokens[i + 1] and len(t) >= 2 and not t.isdigit()
+              and not re.search(r"[.!?]$", words[i]["text"])
+              and words[i + 1]["start"] - words[i]["end"] < STUTTER_GAP):
+            drop.add(i)
+    phrases = [[i for i in p if i not in drop] for p in _phrases(words)]
+    phrases = [p for p in phrases if p]
+    # Compare each phrase with the next one that is kept; walk backwards so chains of retakes
+    # ("rumah ini… rumah ini pu… rumah ini punya tiga kamar") all point at the final take.
+    nxt: list[int] | None = None
+    for p in reversed(phrases):
+        if nxt is not None and _is_retake([tokens[i] for i in p], [tokens[i] for i in nxt]) \
+                and words[nxt[0]]["start"] - words[p[-1]]["end"] < 3.0:
+            drop.update(p)
+            continue
+        nxt = p
+    return drop
+
+
+def keep_intervals(words: list[dict], duration: float, removed: list[dict] | None = None,
+                   silences: bool = True) -> list[tuple[float, float]] | None:
+    """Intervals of the original video to keep, or None when cutting isn't worth it.
+    silences=True also removes pauses; `removed` words (stumbles) are always cut out."""
+    removed = sorted(removed or [], key=lambda w: w["start"])
     if not words:
         return None
-    spans: list[list[float]] = []
-    for w in words:
-        a = max(0.0, w["start"] - PAD_BEFORE)
-        b = min(duration, w["end"] + PAD_AFTER)
-        if spans and a - spans[-1][1] <= MERGE_GAP:
-            spans[-1][1] = max(spans[-1][1], b)
-        else:
-            spans.append([a, b])
+    if silences:
+        spans: list[list[float]] = []
+        for w in words:
+            a = max(0.0, w["start"] - PAD_BEFORE)
+            b = min(duration, w["end"] + PAD_AFTER)
+            # Pads never reach into a removed word, and spans never bridge one.
+            for r in removed:
+                if r["end"] <= w["start"] and r["end"] > a:
+                    a = r["end"]
+                if r["start"] >= w["end"] and r["start"] < b:
+                    b = r["start"]
+            bridged = spans and any(spans[-1][1] <= r["start"] and r["end"] <= a + 1e-6 for r in removed)
+            if spans and a - spans[-1][1] <= MERGE_GAP and not bridged:
+                spans[-1][1] = max(spans[-1][1], b)
+            else:
+                spans.append([a, b])
+    else:
+        # Keep everything except the removed words (and the short pause right after each).
+        spans, t = [], 0.0
+        for r in removed:
+            if r["start"] > t:
+                spans.append([t, r["start"]])
+            t = max(t, r["end"])
+        if t < duration:
+            spans.append([t, duration])
+        # Slivers between two removed words are just breath; drop them too.
+        spans = [s for s in spans if s[1] - s[0] > 0.15 or s[1] >= duration]
     kept = sum(b - a for a, b in spans)
-    if duration - kept < MIN_SAVING:
+    if duration - kept < MIN_SAVING and not removed:
         return None
     return [(round(a, 3), round(b, 3)) for a, b in spans]
+
+
+def cut_plan(words: list[dict], duration: float, silences: bool, stumbles: bool
+             ) -> tuple[list[tuple[float, float]] | None, list[dict], int]:
+    """(intervals to keep or None, the words that stay, number of words dropped as stumbles)."""
+    drop = find_stumbles(words) if stumbles else set()
+    kept = [w for i, w in enumerate(words) if i not in drop]
+    removed = [w for i, w in enumerate(words) if i in drop]
+    if not silences and not removed:
+        return None, words, 0
+    return keep_intervals(kept, duration, removed, silences), kept, len(removed)
 
 
 def remap_time(t: float, intervals: list[tuple[float, float]]) -> float:

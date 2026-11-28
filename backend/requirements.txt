@@ -4,3 +4,8 @@ python-multipart>=0.0.12
 pymupdf>=1.25
 python-dotenv>=1.0
 faster-whisper>=1.1
+# Property tour: photo preparation and the depth model (MiDaS, ONNX on CPU)
+pillow>=10.4
+onnxruntime>=1.19
+# Talking head: finds the speaker's face to frame horizontal footage and place captions
+opencv-python-headless>=4.10,<5  # 5.x dropped the Haar face detector

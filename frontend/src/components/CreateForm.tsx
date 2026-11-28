@@ -1,15 +1,30 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, BUILT_IN, mediaUrl, type Job, type Style } from "@/lib/api";
+import { api, type Brand, type BrandInput, type Job } from "@/lib/api";
+import BrandEditor, { BrandPreview, useGoogleFonts } from "./BrandEditor";
+import { appendExtras, BrollPicker, DEFAULT_EXTRAS, THAudioOptions, type THExtras } from "./TalkingHeadExtras";
+import TourForm from "./TourForm";
 
 const MAX_MB = 50;
 const MAX_VIDEO_MB = 2048;
 
-type Mode = "voiceover" | "talking_head";
+const LANGUAGES = [
+  { id: "en", name: "English (US)" },
+  { id: "id", name: "Indonesian" },
+  { id: "auto", name: "Detect automatically" },
+];
+
+const NEW_BRAND: BrandInput = {
+  name: "My brand", bg: "#0B0B14", text: "#FFFFFF", accent: "#8B5CF6", accent2: "#22D3EE", title_font: "Inter",
+  body_font: "Inter", uppercase: false, subtitle_style: "box", backdrop: "glow", emphasis: "color",
+};
+
+type Mode = "voiceover" | "talking_head" | "property_tour";
 const MODES: { id: Mode; name: string; desc: string }[] = [
   { id: "voiceover", name: "Voice-over", desc: "Audio (+ PDF) → motion graphics" },
   { id: "talking_head", name: "Talking head", desc: "Raw footage → edited video" },
+  { id: "property_tour", name: "Property tour", desc: "Photos → cinematic tour" },
 ];
 
 export function DropZone({
@@ -75,14 +90,16 @@ export function DropZone({
 
 export default function CreateForm({
   password,
-  styles,
+  brands,
+  defaultLanguage,
+  onBrandsChanged,
   onCreated,
-  onManageStyles,
 }: {
   password: string;
-  styles: Style[];
+  brands: Brand[];
+  defaultLanguage: string;
+  onBrandsChanged: () => void;
   onCreated: (job: Job) => void;
-  onManageStyles: () => void;
 }) {
   const [mode, setMode] = useState<Mode>("voiceover");
   const [title, setTitle] = useState("");
@@ -90,8 +107,16 @@ export default function CreateForm({
   const [audio, setAudio] = useState<File | null>(null);
   const [video, setVideo] = useState<File | null>(null);
   const [template, setTemplate] = useState<string>("modern");
+  const [editing, setEditing] = useState<Brand | BrandInput | null>(null);
+  // The chosen brand kit, or the first one if the chosen kit was deleted.
+  const brandId = brands.some((b) => b.id === template) ? template : (brands[0]?.id ?? template);
+  useGoogleFonts(brands.map((b) => b.title_font));
   const [captions, setCaptions] = useState(true);
   const [cutSilences, setCutSilences] = useState(true);
+  const [extras, setExtras] = useState<THExtras>(DEFAULT_EXTRAS);
+  // null = not changed by the user yet: follow the server's default.
+  const [language, setLanguage] = useState<string | null>(null);
+  const lang = language ?? (LANGUAGES.some((l) => l.id === defaultLanguage) ? defaultLanguage : "en");
   const [sfx, setSfx] = useState(true);
   const [upload, setUpload] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -100,8 +125,7 @@ export default function CreateForm({
     if (audioUrl) URL.revokeObjectURL(audioUrl);
   }, [audioUrl]);
 
-  const readyStyles = styles.filter((s) => s.status === "done");
-  const main = mode === "talking_head" ? video : audio;
+  const main = mode === "talking_head" ? video : mode === "voiceover" ? audio : null;
 
   const pick = (kind: "pdf" | "audio" | "video") => (f: File | null) => {
     setError(null);
@@ -125,12 +149,14 @@ export default function CreateForm({
     const form = new FormData();
     form.append("mode", mode);
     form.append("title", title);
-    form.append("template", template);
+    form.append("template", brandId);
     form.append("captions", String(captions));
     form.append("cut_silences", String(cutSilences));
     form.append("sfx", String(sfx));
+    form.append("language", lang);
     if (pdf) form.append("pdf", pdf);
     form.append(mode === "talking_head" ? "video" : "audio", main);
+    if (mode === "talking_head") appendExtras(form, extras);
     try {
       const job = await api.createJob(password, form, setUpload);
       onCreated(job);
@@ -138,6 +164,7 @@ export default function CreateForm({
       setPdf(null);
       setAudio(null);
       setVideo(null);
+      setExtras((x) => ({ ...x, photos: [] }));
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -148,10 +175,10 @@ export default function CreateForm({
   const uploading = upload !== null;
 
   return (
-    <form onSubmit={submit} className="h-fit rounded-2xl border border-line bg-surface p-5 sm:p-6 lg:sticky lg:top-6">
+    <div className="h-fit rounded-2xl border border-line bg-surface p-5 sm:p-6 lg:sticky lg:top-6">
       <h2 className="text-base font-semibold">New video</h2>
 
-      <div className="mt-3 grid grid-cols-2 gap-1 rounded-xl border border-line bg-surface-2 p-1 text-sm" role="tablist" aria-label="Video type">
+      <div className="mt-3 grid grid-cols-3 gap-1 rounded-xl border border-line bg-surface-2 p-1 text-sm" role="tablist" aria-label="Video type">
         {MODES.map((m) => (
           <button
             key={m.id}
@@ -164,15 +191,19 @@ export default function CreateForm({
             }}
             className={`rounded-lg px-2 py-2 text-left transition ${mode === m.id ? "bg-accent text-white" : "text-muted hover:text-foreground"}`}
           >
-            <span className="block font-semibold">{m.name}</span>
+            <span className="block font-semibold leading-tight">{m.name}</span>
             <span className={`block text-[11px] leading-tight ${mode === m.id ? "text-white/80" : "text-muted"}`}>{m.desc}</span>
           </button>
         ))}
       </div>
+      {mode === "property_tour" ? (
+        <TourForm password={password} onCreated={onCreated} />
+      ) : (
+      <form onSubmit={submit}>
       <p className="mt-3 text-sm text-muted">
         {mode === "voiceover"
           ? "AI plans motion graphics and charts from what is said. The PDF is optional and only supplies numbers."
-          : "Upload the raw footage of someone talking to camera. AI edits it: captions, zooms, icons, number cards, split screens and full-screen words, in the style you pick."}
+          : "Upload the raw footage of someone talking to camera. AI edits it: captions, zooms, icons, number cards, property photos as B-roll and music, in your brand kit."}
       </p>
 
       <label className="mt-5 block text-xs font-medium uppercase tracking-wide text-muted" htmlFor="title">Title</label>
@@ -232,55 +263,86 @@ export default function CreateForm({
             </svg>
           }
         />
+        <label className="flex items-center justify-between gap-3 rounded-xl border border-line px-4 py-3">
+          <span>
+            <span className="block text-sm font-medium">Spoken language</span>
+            <span className="block text-xs text-muted">Picking it is more accurate than detecting it</span>
+          </span>
+          <select value={lang} onChange={(e) => setLanguage(e.target.value)} className="rounded-lg border border-line bg-surface-2 px-2 py-1.5 text-sm outline-none focus:border-accent">
+            {LANGUAGES.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+          </select>
+        </label>
+        {mode === "talking_head" && <BrollPicker value={extras.photos} onChange={(photos) => setExtras((x) => ({ ...x, photos }))} onError={setError} />}
       </div>
 
       <div className="mt-5 flex items-baseline justify-between">
-        <p className="text-xs font-medium uppercase tracking-wide text-muted">Style</p>
-        <button type="button" onClick={onManageStyles} className="text-xs text-accent hover:underline">
-          + Style from a reference video
-        </button>
+        <p className="text-xs font-medium uppercase tracking-wide text-muted">Brand kit</p>
+        {brands.length > 0 && (
+          <button type="button" onClick={() => setEditing(brands.find((b) => b.id === brandId) ?? brands[0])} className="text-xs text-accent hover:underline">
+            Edit selected
+          </button>
+        )}
       </div>
       <div className="mt-2 grid grid-cols-3 gap-2">
-        {BUILT_IN.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => setTemplate(t.id)}
-            aria-pressed={template === t.id}
-            className={`rounded-xl border p-2 text-left transition ${template === t.id ? "border-accent bg-accent/10 ring-1 ring-accent" : "border-line hover:border-muted"}`}
-          >
-            <div className={`aspect-[9/12] w-full rounded-lg bg-gradient-to-b ${t.swatch}`} />
-            <p className="mt-2 text-sm font-medium">{t.name}</p>
-            <p className="text-[11px] leading-tight text-muted">{t.desc}</p>
-          </button>
-        ))}
-        {readyStyles.map((s) => {
-          const id = `style:${s.id}`;
-          const thumb = mediaUrl(s.thumbnail_url);
-          return (
+        {brands.map((b) => (
+          <div key={b.id} className="group relative">
             <button
-              key={s.id}
               type="button"
-              onClick={() => setTemplate(id)}
-              aria-pressed={template === id}
-              className={`rounded-xl border p-2 text-left transition ${template === id ? "border-accent bg-accent/10 ring-1 ring-accent" : "border-line hover:border-muted"}`}
+              onClick={() => setTemplate(b.id)}
+              aria-pressed={brandId === b.id}
+              className={`h-full w-full rounded-xl border p-2 text-left transition ${brandId === b.id ? "border-accent bg-accent/10 ring-1 ring-accent" : "border-line hover:border-muted"}`}
             >
-              <div
-                className="relative aspect-[9/12] w-full overflow-hidden rounded-lg bg-cover bg-center"
-                style={{ backgroundImage: thumb ? `url(${thumb})` : undefined, backgroundColor: s.colors?.bg }}
-              >
-                <div className="absolute inset-x-0 bottom-0 flex h-3">
-                  {(s.palette ?? []).slice(0, 4).map((c) => (
-                    <span key={c} className="flex-1" style={{ background: c }} />
-                  ))}
-                </div>
-              </div>
-              <p className="mt-2 truncate text-sm font-medium">{s.name}</p>
-              <p className="text-[11px] leading-tight text-muted">From reference</p>
+              <BrandPreview brand={b} compact />
+              <p className="mt-2 truncate text-sm font-medium">{b.name}</p>
+              <p className="truncate text-[11px] leading-tight text-muted">{b.title_font === b.body_font ? b.title_font : `${b.title_font} + ${b.body_font}`}</p>
             </button>
-          );
-        })}
+            <button
+              type="button"
+              onClick={() => setEditing(b)}
+              aria-label={`Edit ${b.name}`}
+              className="absolute right-3 top-3 grid size-7 place-items-center rounded-md bg-black/55 text-white opacity-0 transition hover:bg-black/75 focus:opacity-100 group-hover:opacity-100"
+            >
+              <svg viewBox="0 0 24 24" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+                <path d="M12 20h9" />
+                <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+              </svg>
+            </button>
+          </div>
+        ))}
+        <button
+          type="button"
+          onClick={() => {
+            // A new kit starts as a copy of the selected one.
+            const from = brands.find((b) => b.id === brandId) ?? NEW_BRAND;
+            const look: BrandInput & { id?: string } = { ...from, name: "My brand" };
+            delete look.id;
+            setEditing(look);
+          }}
+          className="grid min-h-32 place-items-center rounded-xl border border-dashed border-line p-2 text-center text-sm text-muted transition hover:border-accent hover:text-foreground"
+        >
+          <span>
+            <span className="block text-2xl leading-none">+</span>
+            New brand kit
+          </span>
+        </button>
       </div>
+      {editing && (
+        <BrandEditor
+          brand={editing}
+          canDelete={brands.length > 1}
+          password={password}
+          onClose={() => setEditing(null)}
+          onSaved={(b) => {
+            setEditing(null);
+            setTemplate(b.id);
+            onBrandsChanged();
+          }}
+          onDeleted={() => {
+            setEditing(null);
+            onBrandsChanged();
+          }}
+        />
+      )}
 
       <label className="mt-4 flex cursor-pointer items-center justify-between rounded-xl border border-line px-4 py-3">
         <span>
@@ -305,6 +367,7 @@ export default function CreateForm({
           <input type="checkbox" checked={cutSilences} onChange={(e) => setCutSilences(e.target.checked)} className="size-5 accent-[var(--accent)]" />
         </label>
       )}
+      {mode === "talking_head" && <THAudioOptions value={extras} onChange={setExtras} password={password} />}
 
       {error && <p className="mt-4 rounded-lg bg-danger/10 px-3 py-2 text-sm text-danger">{error}</p>}
 
@@ -315,6 +378,8 @@ export default function CreateForm({
         {uploading ? `Uploading… ${Math.round((upload ?? 0) * 100)}%` : "Generate video"}
       </button>
       {!uploading && !main && <p className="mt-2 text-center text-xs text-muted">{mode === "talking_head" ? "Choose the talking-head video first." : "Choose a voice-over first."}</p>}
-    </form>
+      </form>
+      )}
+    </div>
   );
 }
