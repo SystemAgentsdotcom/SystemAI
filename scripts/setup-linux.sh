@@ -33,6 +33,18 @@ green '  [ok] FFmpeg, Chrome libraries, Node.js'
 
 step '2/5 Python packages (backend)'
 PYBIN="$(command -v python3.12 || command -v python3)"
+[ -n "$PYBIN" ] || fail 'Python 3 is missing.'
+# Debian/Ubuntu ship Python without "venv"/"ensurepip"; install it for the Python that is used.
+if ! "$PYBIN" -c 'import ensurepip, venv' >/dev/null 2>&1; then
+  PYVER="$("$PYBIN" -c 'import sys; print(f"{sys.version_info[0]}.{sys.version_info[1]}")')"
+  DEBIAN_FRONTEND=noninteractive $SUDO apt-get install -y -qq "python${PYVER}-venv" >/dev/null 2>&1 \
+    || DEBIAN_FRONTEND=noninteractive $SUDO apt-get install -y -qq python3-venv >/dev/null 2>&1
+  "$PYBIN" -c 'import ensurepip, venv' >/dev/null 2>&1 || fail "Python venv could not be installed (python${PYVER}-venv)."
+fi
+# A half-created environment from an earlier failed run is removed and made again.
+if [ -d backend/.venv ] && ! backend/.venv/bin/python -m pip --version >/dev/null 2>&1; then
+  rm -rf backend/.venv
+fi
 [ -x backend/.venv/bin/python ] || "$PYBIN" -m venv backend/.venv || fail 'Could not create the Python environment.'
 PY="$ROOT/backend/.venv/bin/python"
 "$PY" -m pip install --upgrade pip --quiet
@@ -57,7 +69,11 @@ fi
 
 step '5/5 Settings'
 if [ ! -f backend/.env ]; then
-  cp backend/.env.example backend/.env
+  if [ -f backend/.env.example ]; then
+    cp backend/.env.example backend/.env
+  else
+    printf '# Website password. Leave empty for no password.\nAPP_PASSWORD=\n' > backend/.env
+  fi
   echo '  Created backend/.env (no password by default).'
 fi
 echo '  Ollama (local AI) is not installed here: scenes are planned with simple rules. Videos still work.'
