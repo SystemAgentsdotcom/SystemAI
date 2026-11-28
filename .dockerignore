@@ -9,3 +9,7 @@ storage
 docs
 .git
 *.mp4
+.env
+deploy
+backend/tests
+.github

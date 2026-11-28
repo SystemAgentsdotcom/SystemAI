@@ -1,17 +1,14 @@
 #!/usr/bin/env bash
 # AI Video Generator - first-time setup for macOS (Apple Silicon or Intel).
 # Run it with "Mac - 1 Setup (first time only).command". Safe to run again.
-#   --no-vision    skip the optional 3.3 GB vision model (reference styles)
-#   --unattended   no questions: vision model yes (unless --no-vision), Cloudflare Tunnel no
+#   --unattended   no questions: Cloudflare Tunnel no
 set -u
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT" || exit 1
-NO_VISION=0
 UNATTENDED=0
 for a in "$@"; do
   case "$a" in
-    --no-vision) NO_VISION=1 ;;
     --unattended) UNATTENDED=1 ;;
   esac
 done
@@ -82,13 +79,6 @@ if ! curl -s -m 2 http://127.0.0.1:11434/api/version >/dev/null; then
 fi
 echo '  Scene planner model qwen3:4b (2.5 GB)...'
 ollama pull qwen3:4b || fail 'Downloading the scene planner model failed.'
-if [ "$NO_VISION" = 0 ]; then
-  if [ "$UNATTENDED" = 1 ]; then ANSWER=y; else read -r -p '  Also install the vision model for "Style from a reference video"? 3.3 GB (Y/n) ' ANSWER; fi
-  case "$ANSWER" in
-    [nN]*) ;;
-    *) ollama pull qwen3-vl:4b || yellow '  [!] Vision model download failed; reference styles will use colours and pacing only.' ;;
-  esac
-fi
 green '  [ok] AI models'
 
 step '6/6 Settings'

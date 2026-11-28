@@ -1,17 +1,23 @@
-import type { StyleOverride } from "../themes";
 import type { MotionScene } from "../motion/types";
+import type { BrandLook } from "../themes";
+import type { TourMove } from "../tour/types";
 import type { TemplateName, WordData } from "../types";
 
-export type Layout = "speaker" | "speaker_icon" | "speaker_stat" | "split" | "cutaway";
+export type Layout = "speaker" | "speaker_icon" | "speaker_stat" | "split" | "cutaway" | "broll";
 
-export type THScene = MotionScene & { layout: Layout };
+/** layout "broll": `photo` = index into THProps.photos, `move` = camera move over it. */
+export type THScene = MotionScene & { layout: Layout; photo?: number; move?: TourMove };
+
+/** A listing photo used as B-roll. aspect = width / height. */
+export type BrollPhoto = { src: string; aspect: number; label: string };
 
 export type THProps = {
   composition?: "TalkingHead";
   fps: number;
   durationInFrames: number;
   template: TemplateName;
-  style?: StyleOverride | null;
+  /** Brand kit look; overrides template when present. */
+  brand?: BrandLook | null;
   locale: string;
   /** Prepared speaker footage (9:16). null = placeholder (previews). */
   videoSrc: string | null;
@@ -21,4 +27,7 @@ export type THProps = {
   sfx?: boolean;
   scenes: THScene[];
   words: WordData[];
+  photos?: BrollPhoto[];
+  /** Music bed; ducked under the voice. src "builtin:<track>" = renderer/public/music/<track>.mp3. */
+  music?: { src: string; volume: number } | null;
 };

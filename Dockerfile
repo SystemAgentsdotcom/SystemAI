@@ -1,5 +1,7 @@
 # AI Video Generator: one container with the website, API, Whisper, Remotion and FFmpeg.
-# Built for Hugging Face Spaces (Docker SDK, port 7860, non-root user 1000).
+# Runs on any Docker host (see docker-compose.yml and docs/deploy-cloud.md) and on Hugging Face Spaces
+# (Docker SDK, port 7860, non-root user 1000). Works on x86-64 and ARM64 servers.
+# The local AI (Ollama) runs as a separate container; see docker-compose.yml.
 
 # ---------- 1. Build the website (static Next.js export) ----------
 FROM node:22-bookworm-slim AS web
@@ -46,6 +48,8 @@ RUN pip install --user -r backend/requirements.txt
 ENV MODELS_DIR=$APP_DIR/models \
     WHISPER_MODEL=small
 RUN python -c "from faster_whisper import WhisperModel; WhisperModel('small', device='cpu', compute_type='int8', download_root='$MODELS_DIR')"
+# Depth model for property tours (MiDaS v2.1 small, MIT licence, 66 MB).
+RUN python -c "import urllib.request; urllib.request.urlretrieve('https://github.com/isl-org/MiDaS/releases/download/v2_1/model-small.onnx', '$MODELS_DIR/midas-small.onnx')"
 
 # Remotion dependencies + headless Chrome.
 COPY --chown=user renderer/package.json renderer/package-lock.json renderer/
@@ -66,4 +70,10 @@ ENV PORT=7860 \
 
 EXPOSE 7860
 WORKDIR $APP_DIR/backend
-CMD ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "7860"]
+# Uploads and videos live here; mount a volume so they survive updates and restarts.
+VOLUME ["/home/user/app/storage"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+  CMD python -c "import os, urllib.request; urllib.request.urlopen(f'http://127.0.0.1:{os.environ.get(\"PORT\", \"7860\")}/api/health', timeout=4)"
+# PORT can be changed by the hosting platform. Behind a reverse proxy (HTTPS), set
+# FORWARDED_ALLOW_IPS so uvicorn trusts its X-Forwarded-* headers (real visitor IP, https).
+CMD ["sh", "-c", "exec python -m uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-7860} --timeout-keep-alive 75"]

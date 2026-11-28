@@ -5,7 +5,7 @@ from __future__ import annotations
 def make_beats(words: list[dict], duration: float, target: float = 6.5) -> list[dict]:
     """Returns [{start, end, text}] covering 0..duration.
 
-    target: preferred beat length in seconds (a reference style with fast cuts lowers it).
+    target: preferred beat length in seconds.
     """
     min_len = max(1.8, target * 0.43)
     hard_max = target * 1.4

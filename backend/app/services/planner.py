@@ -125,7 +125,8 @@ kamu anda mereka ada atau karena jadi sudah lebih para saat agar oleh sebagai th
 it on with as are this be was by from at an or have has you we they their our your will can more
 than all now just only very so then there here what which who about over into its it's been
 sangat hanya saja masih semua sekarang lalu kemudian bahwa tersebut
-million billion thousand trillion percent ribu juta miliar milyar triliun persen""".split())
+million billion thousand trillion percent ribu juta miliar milyar triliun persen
+cuma sekitar kalian saya aku eh em emm ehm uh um umm erm hmm ah oke ok nah nih sih dong kok ya""".split())
 
 KEYWORD_ICONS = [
     (r"naik|tumbuh|growth|grow|increase|meningkat|doubled|tripled", "trending_up"), (r"turun|decline|decrease|drop|menurun", "trending_down"),
@@ -253,38 +254,71 @@ def _is_year(v: float, unit: str = "") -> bool:
     return not unit and float(v).is_integer() and 1900 <= v <= 2100
 
 
+_AREA = re.compile(r"^\s*(meter\s+persegi|meter2|m2|m²|meter|hektar|ha|sqft|square\s+(?:feet|foot|meters?)|sq\.?\s*ft)\b", re.I)
+_AREA_SUFFIX = {"hektar": " ha", "ha": " ha", "sqft": " sqft", "square feet": " sqft", "square foot": " sqft", "sq ft": " sqft", "sq. ft": " sqft"}
+# Words that make "juta"/"miliar" a price in rupiah (listing videos rarely say "Rp").
+_MONEY_WORDS = re.compile(r"\b(harga\w*|cicilan\w*|angsuran|dp|uang muka|bayar|mulai|budget|rp|rupiah|jual|dijual|sewa\w*|kpr|price|cost)\b", re.I)
+
+
+def _label_from(words_text: str, n: int = 2) -> str:
+    """Short card label from the end of a clause: "Luas tanahnya" → "Luas tanah"."""
+    words = [w.strip(".,!?;:\"'()$€£%") for w in words_text.split()]
+    words = [re.sub(r"(?<=\w{3})nya$", "", w) for w in words if w and w.lower() not in STOPWORDS and not re.search(r"\d", w)]
+    return " ".join(words[-n:])
+
+
 def _first_number_scene(text: str) -> dict | None:
-    m = None
-    for cand in re.finditer(r"(\d+(?:[.,]\d+)*)\s*(%|persen|percent|ribu|juta|miliar|triliun|thousand|million|billion)?", text, re.I):
+    """The beat's headline number as a stat card. For listings, a price ("4,5 miliar" → Rp 4,5 miliar)
+    wins over an area ("240 meter persegi" → 240 m²), which wins over other numbers; years are skipped."""
+    best, best_score = None, 0
+    for cand in re.finditer(r"(\d+(?:[.,]\d+)*)\s*(%|persen|percent|ribu|juta|miliar|milyar|triliun|thousand|million|billion)?", text, re.I):
         nums = find_numbers(cand.group(0))
-        if nums and not _is_year(nums[0], cand.group(2) or ""):  # years are labels, not statistics
-            m = cand
-            break
-    if not m:
+        if not nums or _is_year(nums[0], cand.group(2) or ""):  # years are labels, not statistics
+            continue
+        unit = (cand.group(2) or "").lower()
+        before = re.split(r"[.!?;]", text[:cand.start()])[-1]
+        area = _AREA.match(text[cand.end():])
+        money = unit in ("ribu", "juta", "miliar", "milyar", "triliun") and (_MONEY_WORDS.search(before) or re.search(r"\brp\b|rupiah", text, re.I))
+        score = 4 if money else 3 if area else 2 if unit in ("%", "persen", "percent") else 1
+        if score > best_score:
+            best, best_score = (cand, nums, unit, area, bool(money)), score
+    if not best:
         return None
-    nums = find_numbers(m.group(0))
-    if not nums:
-        return None
-    unit = (m.group(2) or "").lower()
-    suffix = "%" if unit in ("%", "persen", "percent") else (f" {unit}" if unit else "")
-    prefix = "Rp" if re.search(r"\brp\b|rupiah", text, re.I) else ("$" if re.search(r"\$|dollar|dolar", text, re.I) else "")
+    m, nums, unit, area, money = best
+    if unit in ("%", "persen", "percent"):
+        suffix = "%"
+    elif area:
+        key = re.sub(r"\s+", " ", area.group(1).lower())
+        suffix = _AREA_SUFFIX.get(key, " m²")
+    else:
+        suffix = f" {'miliar' if unit == 'milyar' else unit}" if unit else ""
+    prefix = "Rp" if money or re.search(r"\brp\b|rupiah", text, re.I) else ("$" if re.search(r"\$|dollar|dolar", text, re.I) else "")
+    end = m.end() + (area.end() if area else 0)
     # Headline: the words that describe the number, i.e. the rest of its clause.
-    after = re.split(r"[.!?;]", text[m.end():])[0]
+    after = re.split(r"[.!?;]", text[end:])[0]
     before = re.split(r"[.!?;]", text[:m.start()])[-1]
     headline = _keywords(after, 5) if len(_keywords(after, 5).split()) >= 2 else _keywords(before, 5)
-    # Short label for number cards: the first meaningful words right after the number ("commissions").
-    label_words: list[str] = []
-    for raw_w in after.split():  # skip leading filler, then keep consecutive meaningful words
-        w = raw_w.strip(".,!?;:\"'()$€£%")
-        meaningful = w and w.lower() not in STOPWORDS and not re.search(r"\d", w)
-        if meaningful:
-            label_words.append(w)
-        elif label_words:
-            break
-        if len(label_words) == 2:
-            break
-    return {"type": "stat", "value": nums[0], "suffix": suffix, "prefix": prefix, "headline": headline,
-            "label": " ".join(label_words)}
+    # Short label for number cards. Prices and areas are named before the number ("harga 4,5 miliar",
+    # "luas tanahnya 240 m²"); other numbers after it ("30% commissions").
+    if money or area:
+        # Only the words since the previous number ("…240 meter persegi dengan harga 4,5 miliar" → "harga").
+        label = _label_from(re.split(r"\d[\d.,]*\s*(?:meter\s+persegi|m2|m²|meter|hektar|juta|miliar|persen|%)?", before)[-1])
+    else:
+        label_words: list[str] = []
+        for raw_w in after.split():  # skip leading filler, then keep consecutive meaningful words
+            w = raw_w.strip(".,!?;:\"'()$€£%")
+            meaningful = w and w.lower() not in STOPWORDS and not re.search(r"\d", w)
+            if meaningful:
+                label_words.append(w)
+            elif label_words:
+                break
+            if len(label_words) == 2:
+                break
+        label = " ".join(label_words)
+    if label:
+        label = label[0].upper() + label[1:]
+    return {"type": "stat", "value": nums[0], "suffix": suffix, "prefix": prefix, "headline": label if (money or area) and label else headline,
+            "label": label}
 
 
 def _many_numbers(text: str) -> bool:
@@ -409,7 +443,7 @@ def language_name(language: str | None) -> str:
     return {"id": "Indonesian", "en": "English", "ms": "Malay"}.get(language or "", "the same language as the narration")
 
 
-def plan_scenes(beats: list[dict], pdf_data: dict | None, language: str | None, style_hint: str = "") -> tuple[list[dict], str]:
+def plan_scenes(beats: list[dict], pdf_data: dict | None, language: str | None) -> tuple[list[dict], str]:
     """Returns (scenes aligned 1:1 with beats, planner name)."""
     n = len(beats)
     known = find_numbers(" ".join(b["text"] for b in beats) + " " + data_numbers_text(pdf_data))
@@ -425,8 +459,6 @@ def plan_scenes(beats: list[dict], pdf_data: dict | None, language: str | None, 
             data=data_as_prompt(pdf_data),
             beats="\n".join(f"{i + 1}. ({b['end'] - b['start']:.1f}s) {b['text'] or '(music)'}" for i, b in enumerate(beats)),
         )
-        if style_hint:
-            prompt += f"\nVISUAL STYLE PREFERENCE (from a reference video): {style_hint}\n"
         try:
             result = call_ollama(prompt, SCHEMA)
             for s in result.get("scenes", []):
@@ -480,6 +512,8 @@ def _auto_accents(scenes: list[dict], beats: list[dict], eligible, gap: int = 1)
 # ======================================================================================
 
 TH_LAYOUTS = ["speaker", "speaker_icon", "speaker_stat", "split", "cutaway"]
+# B-roll (a listing photo) is placed by app/services/broll.py, not by the AI planner.
+BROLL_MOVES = ["push_in", "pull_out", "pan_left", "pan_right", "tilt_up", "tilt_down"]
 TH_GRAPHIC_TYPES = ["stat", "bar_chart", "line_chart", "donut", "comparison", "list", "icon", "kinetic"]
 
 TH_SCHEMA = {
@@ -549,6 +583,12 @@ def _rule_th(i: int, n: int, beat: dict) -> dict:
 
 def validate_th(raw: dict, beat: dict, known: list[float], i: int, n: int, others: list[float], strict: bool = True) -> dict:
     """Cleans one talking-head scene (layout + optional graphic)."""
+    if raw.get("layout") == "broll" and isinstance(raw.get("photo"), int) and raw["photo"] >= 0:
+        # Property photo shown full screen (set by broll.assign or chosen in the scene editor).
+        scene = _validate({**raw, "type": "kinetic"}, beat, known + find_numbers(beat["text"]), i, n, others, strict=False)
+        move = raw.get("move") if raw.get("move") in BROLL_MOVES else "push_in"
+        scene.update(layout="broll", photo=raw["photo"], move=move, accents=[])
+        return scene
     layout = raw.get("layout") if raw.get("layout") in TH_LAYOUTS else "speaker"
     here = find_numbers(beat["text"])
     if strict and _many_numbers(beat["text"]) and (layout == "speaker_stat" or (layout == "split" and raw.get("type") in ("stat", "donut"))):
@@ -662,7 +702,7 @@ def _balance_th(scenes: list[dict]) -> list[dict]:
     return scenes
 
 
-def plan_talking_head(beats: list[dict], pdf_data: dict | None, language: str | None, style_hint: str = "") -> tuple[list[dict], str]:
+def plan_talking_head(beats: list[dict], pdf_data: dict | None, language: str | None) -> tuple[list[dict], str]:
     """Returns (scenes with a layout per beat, planner name)."""
     n = len(beats)
     known = find_numbers(" ".join(b["text"] for b in beats) + " " + data_numbers_text(pdf_data))
@@ -677,8 +717,6 @@ def plan_talking_head(beats: list[dict], pdf_data: dict | None, language: str | 
             data=data_as_prompt(pdf_data),
             beats="\n".join(f"{i + 1}. ({b['end'] - b['start']:.1f}s) {b['text'] or '(silence)'}" for i, b in enumerate(beats)),
         )
-        if style_hint:
-            prompt += f"\nVISUAL STYLE PREFERENCE (from a reference video): {style_hint}\n"
         try:
             result = call_ollama(prompt, TH_SCHEMA)
             for s in result.get("scenes", []):

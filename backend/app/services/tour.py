@@ -1,0 +1,228 @@
+"""AI Cinematic Property Tour: listing photos → a cinematic tour video.
+
+Pipeline: photos are prepared (EXIF rotation, size), a depth model estimates near/far for each photo,
+every photo gets its own camera move (or the one the user picked), and the PropertyTour Remotion
+composition renders the 2.5D camera moves, transitions, colour grade, titles and music, in vertical
+(9:16) and/or horizontal (16:9) format.
+"""
+from __future__ import annotations
+
+import math
+import re
+from pathlib import Path
+
+from app.config import RENDERER_DIR, VIDEO_FPS
+
+MOVES = ["push_in", "pull_out", "pan_left", "pan_right", "tilt_up", "tilt_down",
+         "orbit_left", "orbit_right", "crane_up", "dolly_diagonal"]
+TRANSITIONS = ["crossfade", "whip", "dip_black", "zoom", "cut"]
+LOOKS = ["natural", "warm", "cinematic", "bright"]
+FORMATS = {"vertical": (1080, 1920), "horizontal": (1920, 1080)}
+IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
+MAX_PHOTOS = 40
+MAX_SIDE = 2560
+
+DEFAULT_SETTINGS = {
+    "formats": ["vertical"],
+    "transition": "crossfade",
+    "transition_seconds": 0.6,
+    "look": "cinematic",
+    "grain": True,
+    "letterbox": False,
+    "music": "builtin:warm-ambient",
+    "music_volume": 0.7,
+    "sfx": True,
+    "title": "",
+    "subtitle": "",
+    "outro": "",
+}
+DEFAULT_DURATION = 3.5
+
+
+def music_tracks() -> list[str]:
+    """Built-in music beds shipped with the renderer (renderer/public/music/*.mp3)."""
+    return sorted(p.stem for p in (RENDERER_DIR / "public" / "music").glob("*.mp3"))
+
+
+# ---------- validation ----------
+
+def _num(value, default: float, lo: float, hi: float) -> float:
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return default
+    return default if math.isnan(v) else min(hi, max(lo, v))
+
+
+def _text(value, limit: int) -> str:
+    return re.sub(r"\s+", " ", str(value or "")).strip()[:limit]
+
+
+def clean_settings(raw: dict | None, has_music_upload: bool = False) -> dict:
+    raw = raw or {}
+    s = dict(DEFAULT_SETTINGS)
+    formats = [f for f in (raw.get("formats") or []) if f in FORMATS]
+    s["formats"] = list(dict.fromkeys(formats)) or ["vertical"]
+    s["transition"] = raw.get("transition") if raw.get("transition") in TRANSITIONS else s["transition"]
+    s["transition_seconds"] = _num(raw.get("transition_seconds"), 0.6, 0.2, 1.5)
+    s["look"] = raw.get("look") if raw.get("look") in LOOKS else s["look"]
+    for key in ("grain", "letterbox", "sfx"):
+        if key in raw:
+            s[key] = bool(raw[key])
+    music = str(raw.get("music") or s["music"])
+    if music == "upload" and not has_music_upload:
+        music = "none"
+    if music.startswith("builtin:") and music[8:] not in music_tracks():
+        music = f"builtin:{music_tracks()[0]}" if music_tracks() else "none"
+    s["music"] = music if music in ("none", "upload") or music.startswith("builtin:") else "none"
+    s["music_volume"] = _num(raw.get("music_volume"), 0.7, 0.0, 1.0)
+    s["title"] = _text(raw.get("title"), 80)
+    s["subtitle"] = _text(raw.get("subtitle"), 80)
+    s["outro"] = str(raw.get("outro") or "").strip()[:120]
+    return s
+
+
+def clean_shots(raw: list | None, photo_count: int) -> list[dict]:
+    """[{photo, move ("auto" allowed), duration, intensity}] in play order. Unknown photos are dropped."""
+    shots = []
+    for item in raw or []:
+        if not isinstance(item, dict):
+            continue
+        try:
+            photo = int(item.get("photo"))
+        except (TypeError, ValueError):
+            continue
+        if not 0 <= photo < photo_count:
+            continue
+        move = item.get("move") if item.get("move") in MOVES else "auto"
+        shots.append({
+            "photo": photo,
+            "move": move,
+            "duration": round(_num(item.get("duration"), DEFAULT_DURATION, 1.5, 10.0), 2),
+            "intensity": round(_num(item.get("intensity"), 1.0, 0.3, 1.5), 2),
+        })
+    if not shots:
+        shots = [{"photo": i, "move": "auto", "duration": DEFAULT_DURATION, "intensity": 1.0} for i in range(photo_count)]
+    return shots
+
+
+# ---------- photos ----------
+
+def prepare_photo(src: Path, dst: Path) -> tuple[int, int]:
+    """Upright (EXIF), RGB, at most MAX_SIDE px, JPEG. Returns (width, height)."""
+    from PIL import Image, ImageOps
+
+    with Image.open(src) as im:
+        im = ImageOps.exif_transpose(im)
+        if im.mode != "RGB":
+            background = Image.new("RGB", im.size, (0, 0, 0))
+            im = im.convert("RGBA")
+            background.paste(im, mask=im.getchannel("A"))
+            im = background
+        scale = min(1.0, MAX_SIDE / max(im.size))
+        if scale < 1:
+            im = im.resize((round(im.width * scale), round(im.height * scale)), Image.LANCZOS)
+        im.save(dst, "JPEG", quality=90, optimize=True)
+        return im.size
+
+
+# ---------- camera planning ----------
+
+# Order of moves for photos that fit the frame well; neighbours never get the same move.
+_CYCLE = ["orbit_right", "dolly_diagonal", "push_in", "orbit_left", "crane_up", "pan_right", "pull_out", "tilt_up"]
+
+
+def auto_move(index: int, count: int, photo_aspect: float, frame_aspect: float, recent: list[str]) -> str:
+    """A camera move that suits the photo's shape and position in the tour, avoiding recent moves."""
+    ratio = photo_aspect / frame_aspect
+    if index == 0:
+        options = ["push_in"]  # establishing shot: walk toward the house / into the room
+    elif index == count - 1 and count > 2:
+        options = ["pull_out"]  # closing shot: reveal and leave
+    elif ratio > 1.3:
+        options = ["pan_right", "pan_left", "orbit_right"]  # much wider than the frame: travel across it
+    elif ratio < 0.75:
+        options = ["tilt_up", "crane_up", "tilt_down"]  # much taller: travel along it
+    else:
+        options = _CYCLE[index % len(_CYCLE):] + _CYCLE[:index % len(_CYCLE)]
+    previous = recent[-1] if recent else None
+    for avoid in (recent[-4:], recent[-1:]):
+        for move in options:
+            if move not in avoid:
+                return move
+    return next(m for m in _CYCLE if m != previous)
+
+
+def resolve_moves(shots: list[dict], photos: list[dict], frame_aspect: float) -> list[dict]:
+    """Replaces "auto" with a concrete move for this frame shape (vertical and horizontal can differ)."""
+    out, recent = [], []
+    for i, shot in enumerate(shots):
+        p = photos[shot["photo"]]
+        move = shot["move"] if shot["move"] in MOVES else auto_move(i, len(shots), p["width"] / p["height"], frame_aspect, recent)
+        out.append({**shot, "move": move})
+        recent.append(move)
+    return out
+
+
+# ---------- renderer props ----------
+
+def overlaps(transition: str) -> bool:
+    return transition in ("crossfade", "whip", "zoom")
+
+
+def timeline(shots: list[dict], settings: dict, fps: int = VIDEO_FPS) -> tuple[list[tuple[int, int]], int, int]:
+    """[(startFrame, durationInFrames)], total frames and transition frames."""
+    trans = max(4, round(settings["transition_seconds"] * fps))
+    if settings["transition"] == "whip":
+        trans = min(trans, 12)  # a whip pan is quick by nature
+    overlap = trans if overlaps(settings["transition"]) else 0
+    spans, start = [], 0
+    for shot in shots:
+        dur = max(round(shot["duration"] * fps), 2 * trans + 6)
+        spans.append((start, dur))
+        start += dur - overlap
+    total = spans[-1][0] + spans[-1][1] if spans else 1
+    return spans, total, trans
+
+
+def build_props(shots: list[dict], photos: list[dict], settings: dict, fmt: str, url) -> dict:
+    """url(name) gives the renderer's address of a job file."""
+    width, height = FORMATS[fmt]
+    resolved = resolve_moves(shots, photos, width / height)
+    spans, total, trans = timeline(resolved, settings)
+    out_shots = []
+    for shot, (start, dur) in zip(resolved, spans):
+        p = photos[shot["photo"]]
+        out_shots.append({
+            "src": url(p["file"]),
+            "depthSrc": url(p["depth"]) if p.get("depth") else None,
+            "width": p["width"],
+            "height": p["height"],
+            "move": shot["move"],
+            "startFrame": start,
+            "durationInFrames": dur,
+            "intensity": shot["intensity"],
+        })
+    music = None
+    if settings["music"] == "upload" and settings.get("music_file"):
+        music = {"src": url(settings["music_file"]), "volume": settings["music_volume"]}
+    elif settings["music"].startswith("builtin:"):
+        music = {"src": settings["music"], "volume": settings["music_volume"]}
+    return {
+        "composition": "PropertyTour",
+        "fps": VIDEO_FPS,
+        "width": width,
+        "height": height,
+        "durationInFrames": total,
+        "shots": out_shots,
+        "transition": settings["transition"],
+        "transitionFrames": trans,
+        "look": settings["look"],
+        "grain": settings["grain"],
+        "letterbox": settings["letterbox"],
+        "music": music,
+        "sfx": settings["sfx"],
+        "title": settings["title"],
+        "subtitle": settings["subtitle"],
+        "outro": settings["outro"],
+    }

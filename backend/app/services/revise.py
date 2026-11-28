@@ -21,13 +21,15 @@ TYPE_NAMES = {
 }
 LAYOUT_NAMES = {
     "speaker": "Speaker only", "speaker_icon": "Speaker + icon", "speaker_stat": "Speaker + number card",
-    "split": "Split screen", "cutaway": "Full-screen words",
+    "split": "Split screen", "cutaway": "Full-screen words", "broll": "Property photo",
 }
 
 TH_PROMPT_PART = """This is a TALKING-HEAD video: the speaker's footage is the base. Each scene also has a "layout":
 speaker (speaker + captions only), speaker_icon (speaker + icon chip: icon, short headline), speaker_stat (speaker + number card:
 value, prefix, suffix, short headline), split (graphic panel on top, speaker below: uses type + its fields), cutaway (full screen,
 the spoken words appear big one by one). Change "layout" when the user asks for a different kind of shot.
+Scenes with layout broll show a property photo full screen; leave them as they are unless the user asks to remove one
+(then set layout to speaker).
 """
 
 CHANGE_SCHEMA = {
@@ -122,7 +124,8 @@ def _scene_line(i: int, beat: dict, scene: dict) -> str:
     return f"{i + 1}. [{_fmt_time(beat['start'])}-{_fmt_time(beat['end'])}] narration: \"{beat['text']}\" | {json.dumps(fields, ensure_ascii=False)}"
 
 
-def describe_changes(old: list[dict], new: list[dict], old_look: dict, new_look: dict) -> list[str]:
+def describe_changes(old: list[dict], new: list[dict], old_look: dict, new_look: dict,
+                     labels: dict[str, str] | None = None) -> list[str]:
     lines = []
     for i, (a, b) in enumerate(zip(old, new)):
         parts = []
@@ -148,7 +151,8 @@ def describe_changes(old: list[dict], new: list[dict], old_look: dict, new_look:
         if parts:
             lines.append(f"Scene {i + 1}: " + "; ".join(parts))
     if old_look.get("template") != new_look.get("template"):
-        lines.append(f"Look: {old_look.get('template')} → {new_look.get('template')}")
+        name = (labels or {}).get
+        lines.append(f"Look: {name(old_look.get('template'), old_look.get('template'))} → {name(new_look.get('template'), new_look.get('template'))}")
     if old_look.get("captions") != new_look.get("captions"):
         lines.append("Subtitles: " + ("on" if new_look.get("captions") else "off"))
     return lines
@@ -173,7 +177,8 @@ def clean_scenes(raw_scenes: list[dict], beats: list[dict], extra_numbers: list[
 
 
 def propose(instruction: str, beats: list[dict], scenes: list[dict], look: dict, pdf_data: dict | None,
-            language: str | None, templates: list[str], mode: str = "voiceover") -> dict:
+            language: str | None, templates: list[str], mode: str = "voiceover",
+            labels: dict[str, str] | None = None) -> dict:
     """Returns {scenes, template, captions, changes: [str]} without changing anything yet."""
     if not ollama_available():
         raise RuntimeError("The local AI (Ollama) is not running, so written revisions are unavailable. Use the scene editor instead.")
@@ -181,7 +186,7 @@ def propose(instruction: str, beats: list[dict], scenes: list[dict], look: dict,
         scenes="\n".join(_scene_line(i, b, s) for i, (b, s) in enumerate(zip(beats, scenes))),
         icons=ICON_HELP,
         accents=ACCENT_RULES.format(icon_help=ICON_HELP),
-        templates=", ".join(templates),
+        templates=", ".join(f"{t} ({labels[t]})" if labels and t in labels else t for t in templates),
         data=data_as_prompt(pdf_data),
         instruction=instruction.strip(),
         hints=time_hints(instruction, beats),
@@ -215,5 +220,5 @@ def propose(instruction: str, beats: list[dict], scenes: list[dict], look: dict,
         "scenes": new_scenes,
         "template": new_look["template"],
         "captions": new_look["captions"],
-        "changes": describe_changes(scenes, new_scenes, look, new_look),
+        "changes": describe_changes(scenes, new_scenes, look, new_look, labels),
     }

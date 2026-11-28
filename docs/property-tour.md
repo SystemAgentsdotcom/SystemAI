@@ -1,0 +1,60 @@
+# AI Cinematic Property Tour
+
+The third mode of the website: **listing photos → cinematic tour video**, free, running on the CPU.
+
+## How to use it
+
+1. **Create** tab → **Property tour**.
+2. Upload photos (JPG, PNG or WEBP, up to 40). Landscape photos give the best results.
+3. Set the **order** (drag, or the ↑↓ arrows), **camera move**, **duration** and **move strength** of each photo.
+   "Auto" picks a different move for every photo.
+4. Pick the **format**: Vertical 9:16, Horizontal 16:9, or both (two MP4 files from one tour).
+5. Pick the **look** (Natural, Warm, Cinematic, Bright), **transition**, **music**, and optional text
+   (title on the first photo, caption, closing card).
+6. Click **Create property tour**. A 15-second video takes about 2 minutes per format on 4 cores.
+
+Once it is done, open the video: order, moves, durations, look, music and formats can be changed and
+rendered as a new version. Earlier versions can still be used again.
+
+## How it works
+
+| Step | What happens | File |
+|---|---|---|
+| Photos | Rotated according to EXIF, scaled down to max. 2560 px | `backend/app/services/tour.py` |
+| AI depth | The **MiDaS v2.1 small** model estimates which parts of the photo are near and far (about 0.2–0.6 s per photo on the CPU) | `backend/app/services/depth.py` |
+| Camera moves | Push in, pull out, pan, tilt, orbit, crane up, diagonal glide. Auto adapts to the photo's shape and avoids the same move twice in a row | `tour.py` (`auto_move`) |
+| Render | WebGL: every pixel is shifted according to its depth (2.5D parallax + dolly), plus colour grade, vignette and film grain | `renderer/src/tour/` |
+| Transitions | Crossfade, whip pan (with motion blur and a whoosh sound), dip to black, zoom through, cut | `PropertyTour.tsx` |
+| Music | 3 built-in tracks made for this project (free for commercial use), or upload your own. Automatic fade in/out | `scripts/make_music.py` |
+
+Without the depth model (for example when the download fails), the tour is still made with plain 2D camera moves.
+
+## Limits to know
+
+This is **not** generative AI video like in paid services that use image-to-video models. The difference:
+
+- The camera moves *inside* the photo with a 3D effect from the depth map. It cannot "walk into"
+  a room that is not visible in the photo, and nothing in the photo moves by itself.
+- Moves are kept smooth and short (2–8 seconds per photo) so the 3D effect stays convincing.
+
+Real AI image-to-video (for example LTX-Video, Wan 2.x, Stable Video Diffusion) needs **a GPU with
+12–24 GB VRAM** or a **paid API** (Kling, Runway, Luma, fal.ai). On a CPU one clip can take hours.
+If there is a budget later, this mode can get an "AI video engine" as an extra option without changing
+the UI; that decision needs approval because it costs money.
+
+## Evaluation of the reference repositories
+
+| Repository | Licence | Used? | Why |
+|---|---|---|---|
+| [openai/whisper](https://github.com/openai/whisper) | MIT | Already (via faster-whisper) | The project already uses faster-whisper (a faster Whisper implementation on the CPU). Nothing to add. Property tours do not use speech. |
+| [kajisho5/ffmpeg-skill](https://github.com/kajisho5/ffmpeg-skill) | MIT | Ideas | A skill for AI agents, not a library. Its patterns are used: music loudness normalised (`loudnorm`), music fade in/out, crossfades between clips. |
+| [AgriciDaniel/claude-shorts](https://github.com/AgriciDaniel/claude-shorts) | MIT | Ideas | A Remotion skill for clipping long videos into shorts. Its platform specs (9:16 and 16:9, H.264/AAC) match the project. No code needed copying. |
+| [kurbaitaev/ghost-editor](https://github.com/kurbaitaev/ghost-editor) | MIT | Ideas | A skill-based talking-head editor for Mac. Rebuilt in this project's own code: film "looks" became 4 colour grades in the tour shader, and the talking-head mode gained B-roll from listing photos, stumble and retake removal, voice clean-up, a ducked music bed, face framing and an automatic check report. Its music comes from Mixkit (third-party licence), so it is **not** copied; the project uses its own music. |
+| [iart-ai/motion-skills](https://github.com/iart-ai/motion-skills) | MIT | No | A collection of motion skills/showcases for agents. No component fits a photo tour. |
+| [zhuyansen/awesome-claude-video-skills](https://github.com/zhuyansen/awesome-claude-video-skills) | CC0 | Reference | A list of video skills. It confirmed the "2.5D parallax" approach (e.g. parallax-doc) as a free alternative to AI image-to-video. |
+| [heygen-com/hyperframes](https://github.com/heygen-com/hyperframes) | Apache-2.0 | No | Another HTML video framework (equivalent to Remotion). Adding it would mean two render engines, so it was not added. |
+| [LPengYang/MotionClone](https://github.com/LPengYang/MotionClone) | **No licence file** | No | Its code may not be copied without a licence. It also needs a large GPU (AnimateDiff/SVD). The idea of "copying camera motion" is used as the project's own move presets. |
+
+New third-party components in this feature:
+- **MiDaS v2.1 small** (Intel ISL), MIT licence, downloaded from the official GitHub release on first use.
+- **onnxruntime** (MIT) and **Pillow** (HPND) as Python dependencies.

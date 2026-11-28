@@ -3,6 +3,8 @@ import { Composition } from "remotion";
 import { MotionVideo } from "./motion/MotionVideo";
 import type { MotionProps, MotionScene } from "./motion/types";
 import { TalkingHead } from "./talking/TalkingHead";
+import { PropertyTour } from "./tour/PropertyTour";
+import type { TourProps } from "./tour/types";
 import type { THProps, THScene } from "./talking/types";
 
 const fps = 30;
@@ -20,17 +22,17 @@ const base: Omit<MotionScene, "type" | "startFrame" | "durationInFrames"> = {
 
 // One sample of every scene type, 4 s each, for previews and visual tests.
 const samples: Partial<MotionScene>[] = [
-  { type: "hook", headline: "Bisnis Digital Tumbuh Pesat", sub: "Data penjualan 2021–2025", emphasis: "Pesat", motion: "blur", accents: [{ kind: "icon", word: "", text: "store", frame: 24 }, { kind: "word", word: "", text: "Pesat", frame: 44 }] },
-  { type: "stat", headline: "Kenaikan penjualan tahun ini", value: 35, suffix: "%" },
-  { type: "bar_chart", headline: "Pendapatan per kanal", suffix: " M", items: [{ label: "Toko", value: 1.2 }, { label: "Web", value: 2.8 }, { label: "App", value: 4.1 }, { label: "Mitra", value: 1.9 }] },
-  { type: "line_chart", headline: "Pengguna aktif per tahun", suffix: " jt", items: [{ label: "2021", value: 1.1 }, { label: "2022", value: 1.8 }, { label: "2023", value: 2.4 }, { label: "2024", value: 3.9 }, { label: "2025", value: 5.2 }] },
-  { type: "donut", headline: "Transaksi lewat ponsel", value: 72 },
-  { type: "comparison", headline: "Biaya sebelum vs sesudah", prefix: "Rp", suffix: " jt", items: [{ label: "2024", value: 120 }, { label: "2025", value: 84 }] },
-  { type: "list", headline: "Tiga kunci sukses", items: [{ label: "Fokus ke pelanggan", value: null }, { label: "Otomasi proses", value: null }, { label: "Data jadi keputusan", value: null }] },
-  { type: "icon", headline: "Keamanan data jadi prioritas", icon: "lock-keyhole", emphasis: "prioritas", motion: "zoom" },
-  { type: "kinetic", headline: "Kecepatan adalah segalanya", emphasis: "segalanya", motion: "slide", accents: [{ kind: "number", word: "", text: "3x", frame: 8 * 120 + 30 }, { kind: "icon", word: "", text: "rocket", frame: 8 * 120 + 50 }] },
-  { type: "quote", headline: "Data tanpa cerita hanyalah angka. Cerita tanpa data hanyalah opini." },
-  { type: "outro", headline: "Mulai Sekarang Juga", sub: "Ikuti untuk insight berikutnya" },
+  { type: "hook", headline: "Home Prices Are Rising Fast", sub: "Market data 2021–2025", emphasis: "Fast", motion: "blur", accents: [{ kind: "icon", word: "", text: "house", frame: 24 }, { kind: "word", word: "", text: "Fast", frame: 44 }] },
+  { type: "stat", headline: "Price growth this year", value: 35, suffix: "%" },
+  { type: "bar_chart", headline: "Sales by neighborhood", prefix: "$", suffix: "M", items: [{ label: "North", value: 1.2 }, { label: "East", value: 2.8 }, { label: "Downtown", value: 4.1 }, { label: "West", value: 1.9 }] },
+  { type: "line_chart", headline: "Homes sold per year", suffix: "K", items: [{ label: "2021", value: 1.1 }, { label: "2022", value: 1.8 }, { label: "2023", value: 2.4 }, { label: "2024", value: 3.9 }, { label: "2025", value: 5.2 }] },
+  { type: "donut", headline: "Buyers who start online", value: 72 },
+  { type: "comparison", headline: "Days on market, before vs after", items: [{ label: "2024", value: 48 }, { label: "2025", value: 21 }] },
+  { type: "list", headline: "Three keys to selling fast", items: [{ label: "Price it right", value: null }, { label: "Great photos", value: null }, { label: "Answer leads quickly", value: null }] },
+  { type: "icon", headline: "Your data stays private", icon: "lock-keyhole", emphasis: "private", motion: "zoom" },
+  { type: "kinetic", headline: "Speed is everything", emphasis: "everything", motion: "slide", accents: [{ kind: "number", word: "", text: "3x", frame: 8 * 120 + 30 }, { kind: "icon", word: "", text: "rocket", frame: 8 * 120 + 50 }] },
+  { type: "quote", headline: "Data without a story is just numbers. A story without data is just an opinion." },
+  { type: "outro", headline: "Book Your Tour Today", sub: "Follow for more market insights" },
 ];
 
 const SCENE = fps * 4;
@@ -38,8 +40,7 @@ const sampleProps: MotionProps = {
   fps,
   durationInFrames: SCENE * samples.length,
   template: "modern",
-  style: null,
-  locale: "id-ID",
+  locale: "en-US",
   audioSrc: null,
   showCaptions: false,
   scenes: samples.map((s, i) => ({ ...base, ...s, startFrame: i * SCENE, durationInFrames: SCENE }) as MotionScene),
@@ -52,7 +53,6 @@ const thSceneProps: THProps = {
   fps,
   durationInFrames: SCENE * thLayouts.length,
   template: "modern",
-  style: null,
   locale: "en-US",
   videoSrc: null,
   faceY: 0.36,
@@ -77,6 +77,33 @@ const metadata = ({ props }: { props: { durationInFrames: number; fps: number } 
   fps: props.fps || fps,
 });
 
+// Property tour preview: no photos are bundled, so the studio shows the title over black.
+const tourSampleProps: TourProps = {
+  composition: "PropertyTour",
+  fps,
+  width: 1080,
+  height: 1920,
+  durationInFrames: fps * 6,
+  shots: [],
+  transition: "crossfade",
+  transitionFrames: 18,
+  look: "cinematic",
+  grain: true,
+  letterbox: false,
+  music: null,
+  sfx: false,
+  title: "Modern Family Home",
+  subtitle: "Jakarta Selatan · 4 BR",
+  outro: "Schedule a viewing",
+};
+
+const tourMetadata = ({ props }: { props: TourProps }) => ({
+  durationInFrames: Math.max(1, Math.round(props.durationInFrames)),
+  fps: props.fps || fps,
+  width: props.width || 1080,
+  height: props.height || 1920,
+});
+
 export const RemotionRoot: React.FC = () => (
   <>
     <Composition
@@ -98,6 +125,16 @@ export const RemotionRoot: React.FC = () => (
       durationInFrames={thSceneProps.durationInFrames}
       defaultProps={thSceneProps}
       calculateMetadata={metadata}
+    />
+    <Composition
+      id="PropertyTour"
+      component={PropertyTour}
+      width={1080}
+      height={1920}
+      fps={fps}
+      durationInFrames={tourSampleProps.durationInFrames}
+      defaultProps={tourSampleProps}
+      calculateMetadata={tourMetadata}
     />
   </>
 );

@@ -1,4 +1,4 @@
-﻿// Renders the AutoVideo composition.
+// Renders the AutoVideo composition.
 // Usage: node render.mjs <props.json> <output.mp4>
 // Prints machine-readable lines for the backend: "STAGE <name>" and "PROGRESS <0..1>".
 import { bundle } from "@remotion/bundler";
@@ -56,12 +56,31 @@ const shortChrome = () => {
   return targetExe;
 };
 
+/**
+ * Frames rendered in parallel: REMOTION_CONCURRENCY, but never more than the CPU cores (Remotion
+ * refuses that, which would fail every render on a smaller machine). Default: cores - 1.
+ */
+const concurrency = () => {
+  const cores = typeof os.availableParallelism === "function" ? os.availableParallelism() : os.cpus().length;
+  const wanted = Number(process.env.REMOTION_CONCURRENCY) || Math.max(1, cores - 1);
+  return Math.max(1, Math.min(cores, Math.round(wanted)));
+};
+
 try {
   const serveUrl = await getServeUrl();
   say("STAGE browser");
-  await ensureBrowser();
-  const browserExecutable = shortChrome();
-  const composition = await selectComposition({ serveUrl, id: inputProps.composition || "MotionVideo", inputProps, browserExecutable });
+  // REMOTION_BROWSER_EXECUTABLE: use an already installed Chrome headless shell instead of downloading one.
+  let browserExecutable = process.env.REMOTION_BROWSER_EXECUTABLE || null;
+  if (!browserExecutable) {
+    await ensureBrowser();
+    browserExecutable = shortChrome();
+  }
+  // The property tour draws photos with WebGL: use the software GL that works on servers without a GPU,
+  // and let the canvas read job media served from the API's own address.
+  const chromiumOptions = inputProps.composition === "PropertyTour"
+    ? { gl: process.env.REMOTION_GL || "swangle", disableWebSecurity: true }
+    : {};
+  const composition = await selectComposition({ serveUrl, id: inputProps.composition || "MotionVideo", inputProps, browserExecutable, chromiumOptions });
   say("STAGE rendering");
   let last = -1;
   await renderMedia({
@@ -69,13 +88,14 @@ try {
     serveUrl,
     inputProps,
     browserExecutable,
+    chromiumOptions,
     codec: "h264",
     audioCodec: "aac",
     pixelFormat: "yuv420p",
     colorSpace: "bt709",
     crf: 20,
     outputLocation: outPath,
-    concurrency: process.env.REMOTION_CONCURRENCY ? Number(process.env.REMOTION_CONCURRENCY) : null,
+    concurrency: concurrency(),
     timeoutInMilliseconds: 120000,
     onProgress: ({ progress }) => {
       const p = Math.floor(progress * 100);

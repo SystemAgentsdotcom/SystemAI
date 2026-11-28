@@ -2,10 +2,11 @@
 
 import { useEffect, useState } from "react";
 import {
-  ACCENT_NAMES, api, fmtTime, LAYOUT_NAMES, mediaUrl, MOTIONS, SCENE_TYPE_NAMES, SPLIT_TYPES, styleLabel,
-  type Accent, type Job, type Layout, type Motion, type Plan, type Proposal, type Scene, type SceneType, type Style,
+  ACCENT_NAMES, api, BROLL_MOVES, fmtTime, LAYOUT_NAMES, mediaUrl, MOTIONS, SCENE_TYPE_NAMES, SPLIT_TYPES, styleLabel,
+  type Accent, type BrollMove, type Check, type Job, type Layout, type Motion, type Plan, type Proposal, type Scene, type SceneType, type Brand,
 } from "@/lib/api";
 import { ProgressBar } from "./JobList";
+import TourEditor from "./TourEditor";
 
 const EXAMPLES = [
   "Make scene 3 a donut chart",
@@ -149,9 +150,34 @@ function AskAi({ job, password, plannerAi, onApplied }: { job: Job; password: st
   );
 }
 
+// ---------- Automatic checks ----------
+
+function CheckReport({ checks }: { checks: Check[] | null }) {
+  if (!checks?.length) return null;
+  const warnings = checks.filter((c) => c.level === "warn").length;
+  return (
+    <div className="mt-6">
+      <p className="text-xs font-medium uppercase tracking-wide text-muted">
+        Automatic check{" "}
+        <span className={warnings ? "text-amber-400" : "text-success"}>· {warnings ? `${warnings} to look at` : "all good"}</span>
+      </p>
+      <ul className="mt-2 space-y-1.5">
+        {checks.map((c, i) => (
+          <li key={i} className="flex gap-2 text-xs leading-snug">
+            <span className={`mt-0.5 grid size-4 shrink-0 place-items-center rounded-full text-[10px] font-bold ${c.level === "ok" ? "bg-success/20 text-success" : "bg-amber-400/20 text-amber-400"}`}>
+              {c.level === "ok" ? "✓" : "!"}
+            </span>
+            <span className="text-muted">{c.text}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 // ---------- Edit scenes ----------
 
-function SceneEditor({ scene, index, beat, th, onChange }: { scene: Scene; index: number; beat: Plan["beats"][number]; th: boolean; onChange: (s: Scene) => void }) {
+function SceneEditor({ scene, index, beat, th, photos, onChange }: { scene: Scene; index: number; beat: Plan["beats"][number]; th: boolean; photos: NonNullable<Plan["photos"]>; onChange: (s: Scene) => void }) {
   const set = (patch: Partial<Scene>) => onChange({ ...scene, ...patch });
   const setItem = (i: number, patch: Partial<Scene["items"][number]>) => set({ items: scene.items.map((it, j) => (j === i ? { ...it, ...patch } : it)) });
   const setAccent = (i: number, patch: Partial<Accent>) => set({ accents: (scene.accents ?? []).map((a, j) => (j === i ? { ...a, ...patch } : a)) });
@@ -165,8 +191,14 @@ function SceneEditor({ scene, index, beat, th, onChange }: { scene: Scene; index
     set({
       layout: l,
       type: l === "speaker_stat" ? "stat" : l === "speaker_icon" ? "icon" : l === "split" ? (SPLIT_TYPES.includes(scene.type) ? scene.type : "kinetic") : "kinetic",
+      ...(l === "broll" ? { photo: scene.photo ?? 0, move: scene.move ?? "push_in", accents: [] } : {}),
     });
-  const chip = th ? LAYOUT_NAMES[layout].replace(" (graphic on top)", "") + (layout === "split" ? ` · ${SCENE_TYPE_NAMES[scene.type]}` : "") : SCENE_TYPE_NAMES[scene.type];
+  // B-roll is only offered when the video has property photos.
+  const layouts = (Object.keys(LAYOUT_NAMES) as Layout[]).filter((l) => l !== "broll" || photos.length > 0 || layout === "broll");
+  const photoLabel = (i: number | undefined) => (i !== undefined && photos[i] ? photos[i].label || `Photo ${i + 1}` : "Photo");
+  const chip = th
+    ? layout === "broll" ? `Photo · ${photoLabel(scene.photo)}` : LAYOUT_NAMES[layout].replace(" (graphic on top)", "") + (layout === "split" ? ` · ${SCENE_TYPE_NAMES[scene.type]}` : "")
+    : SCENE_TYPE_NAMES[scene.type];
   return (
     <details className="group rounded-xl border border-line bg-surface-2 open:bg-surface">
       <summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-3">
@@ -180,9 +212,35 @@ function SceneEditor({ scene, index, beat, th, onChange }: { scene: Scene; index
         {th && (
           <label className="block text-xs text-muted">Layout
             <select value={layout} onChange={(e) => setLayout(e.target.value as Layout)} className={`${input} mt-1`}>
-              {(Object.keys(LAYOUT_NAMES) as Layout[]).map((l) => <option key={l} value={l}>{LAYOUT_NAMES[l]}</option>)}
+              {layouts.map((l) => <option key={l} value={l}>{LAYOUT_NAMES[l]}</option>)}
             </select>
           </label>
+        )}
+        {th && layout === "broll" && (
+          <div>
+            <p className="text-xs text-muted">Photo</p>
+            <div className="mt-1 grid grid-cols-4 gap-2 sm:grid-cols-6">
+              {photos.map((ph, i) => (
+                <button
+                  key={i}
+                  type="button"
+                  onClick={() => set({ photo: i })}
+                  aria-pressed={scene.photo === i}
+                  title={ph.label || `Photo ${i + 1}`}
+                  className={`overflow-hidden rounded-lg border text-left ${scene.photo === i ? "border-accent ring-1 ring-accent" : "border-line hover:border-muted"}`}
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={mediaUrl(ph.url) ?? ""} alt="" className="aspect-square w-full object-cover" />
+                  <span className="block truncate px-1.5 py-1 text-[10px] text-muted">{ph.label || `Photo ${i + 1}`}</span>
+                </button>
+              ))}
+            </div>
+            <label className="mt-3 block text-xs text-muted">Camera move
+              <select value={scene.move ?? "push_in"} onChange={(e) => set({ move: e.target.value as BrollMove })} className={`${input} mt-1`}>
+                {(Object.keys(BROLL_MOVES) as BrollMove[]).map((m) => <option key={m} value={m}>{BROLL_MOVES[m]}</option>)}
+              </select>
+            </label>
+          </div>
         )}
         <div className="grid grid-cols-2 gap-3">
           {(!th || layout === "split") && (
@@ -208,7 +266,7 @@ function SceneEditor({ scene, index, beat, th, onChange }: { scene: Scene; index
           </label>
         )}
         {th && shown === null && (
-          <p className="text-xs text-muted">{layout === "cutaway" ? "The spoken words appear big, one by one, on a full-screen panel." : "The speaker with captions, no extra graphic."}</p>
+          <p className="text-xs text-muted">{layout === "cutaway" ? "The spoken words appear big, one by one, on a full-screen panel." : layout === "broll" ? "The photo fills the screen while the voice and captions continue." : "The speaker with captions, no extra graphic."}</p>
         )}
         {(shown === "hook" || shown === "outro") && (
           <label className="block text-xs text-muted">Subtitle
@@ -264,7 +322,7 @@ function SceneEditor({ scene, index, beat, th, onChange }: { scene: Scene; index
             </select>
           </label>
         )}
-        <div>
+        {layout !== "broll" && (<div>
           <p className="text-xs text-muted">Extras that pop in on a spoken word {th ? "(speaker shots)" : "(text, number and icon scenes)"}</p>
           <div className="mt-1 space-y-2">
             {(scene.accents ?? []).map((a, i) => (
@@ -283,13 +341,13 @@ function SceneEditor({ scene, index, beat, th, onChange }: { scene: Scene; index
               </button>
             )}
           </div>
-        </div>
+        </div>)}
       </div>
     </details>
   );
 }
 
-function EditScenes({ job, styles, password, onSaved }: { job: Job; styles: Style[]; password: string; onSaved: () => void }) {
+function EditScenes({ job, brands, password, onSaved }: { job: Job; brands: Brand[]; password: string; onSaved: () => void }) {
   const [plan, setPlan] = useState<Plan | null>(null);
   const [scenes, setScenes] = useState<Scene[]>([]);
   const [template, setTemplate] = useState("");
@@ -330,9 +388,10 @@ function EditScenes({ job, styles, password, onSaved }: { job: Job; styles: Styl
   return (
     <div>
       <div className="grid grid-cols-2 gap-3">
-        <label className="text-xs text-muted">Style
+        <label className="text-xs text-muted">Brand kit
           <select value={template} onChange={(e) => setTemplate(e.target.value)} className={`${input} mt-1`}>
-            {plan.templates.map((t) => <option key={t} value={t}>{styleLabel(t, styles)}</option>)}
+            {!plan.templates.includes(template) && <option value={template} disabled>{styleLabel(template, brands)}</option>}
+            {plan.templates.map((t) => <option key={t} value={t}>{styleLabel(t, brands)}</option>)}
           </select>
         </label>
         <label className="flex items-end gap-2 pb-2 text-sm">
@@ -342,7 +401,7 @@ function EditScenes({ job, styles, password, onSaved }: { job: Job; styles: Styl
       </div>
       <div className="mt-4 space-y-2">
         {scenes.map((s, i) => (
-          <SceneEditor key={i} scene={s} index={i} beat={plan.beats[i]} th={plan.mode === "talking_head"} onChange={(ns) => setScenes(scenes.map((x, j) => (j === i ? ns : x)))} />
+          <SceneEditor key={i} scene={s} index={i} beat={plan.beats[i]} th={plan.mode === "talking_head"} photos={plan.photos ?? []} onChange={(ns) => setScenes(scenes.map((x, j) => (j === i ? ns : x)))} />
         ))}
       </div>
       {error && <p className="mt-3 rounded-lg bg-danger/10 px-3 py-2 text-sm text-danger">{error}</p>}
@@ -369,11 +428,17 @@ function EditScenes({ job, styles, password, onSaved }: { job: Job; styles: Styl
 
 // ---------- panel ----------
 
-export default function JobDetail({ job, styles, password, plannerAi, onClose, onChanged }: { job: Job; styles: Style[]; password: string; plannerAi: boolean; onClose: () => void; onChanged: () => void }) {
+export default function JobDetail({ job, brands, password, plannerAi, onClose, onChanged }: { job: Job; brands: Brand[]; password: string; plannerAi: boolean; onClose: () => void; onChanged: () => void }) {
   const [tab, setTab] = useState<"ask" | "edit">("ask");
   const [error, setError] = useState<string | null>(null);
   const working = job.status === "queued" || job.status === "processing";
   const versions = [...(job.versions ?? [])].reverse();
+  const isTour = job.mode === "property_tour";
+  const outputs = job.outputs ?? {};
+  const formats = (["vertical", "horizontal"] as const).filter((f) => outputs[f]);
+  const [view, setView] = useState<"vertical" | "horizontal" | null>(null);
+  const shown = view && outputs[view] ? view : formats[0] ?? null;
+  const videoUrl = isTour && shown ? outputs[shown] : job.video_url;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -397,25 +462,46 @@ export default function JobDetail({ job, styles, password, plannerAi, onClose, o
         <div className="mb-5 flex items-start justify-between gap-4">
           <div className="min-w-0">
             <h2 className="truncate text-lg font-semibold">{job.title}</h2>
-            <p className="text-xs text-muted">{styleLabel(job.template, styles)} · version {job.current_version} of {job.versions?.length ?? 0}</p>
+            <p className="text-xs text-muted">{isTour ? `Property tour · ${job.photos ?? 0} photos` : styleLabel(job.template, brands)} · version {job.current_version} of {job.versions?.length ?? 0}</p>
           </div>
           <button onClick={onClose} className="rounded-lg px-3 py-1 text-sm text-muted hover:bg-surface-2 hover:text-foreground">Close</button>
         </div>
 
         <div className="grid gap-6 lg:grid-cols-[minmax(0,340px)_minmax(0,1fr)]">
           <div>
+            {isTour && formats.length > 1 && (
+              <div className="mb-2 flex rounded-xl border border-line bg-surface-2 p-1 text-xs">
+                {formats.map((f) => (
+                  <button key={f} onClick={() => setView(f)} className={`flex-1 rounded-lg py-1 font-medium ${shown === f ? "bg-accent text-white" : "text-muted hover:text-foreground"}`}>
+                    {f === "vertical" ? "Vertical 9:16" : "Horizontal 16:9"}
+                  </button>
+                ))}
+              </div>
+            )}
             <video
-              key={job.video_url ?? ""}
-              src={mediaUrl(job.video_url) ?? undefined}
+              key={videoUrl ?? ""}
+              src={mediaUrl(videoUrl) ?? undefined}
               controls
               playsInline
-              className="aspect-[9/16] w-full rounded-2xl bg-black object-contain"
+              className={`${isTour && shown === "horizontal" ? "aspect-video" : "aspect-[9/16]"} w-full rounded-2xl bg-black object-contain`}
             />
             {working && <div className="mt-3"><ProgressBar job={job} /></div>}
             {job.status === "failed" && job.error && <p className="mt-3 text-xs text-danger">{job.error}</p>}
-            <a href={api.downloadUrl(job.id)} className={`mt-3 block rounded-xl py-2.5 text-center text-sm font-semibold ${job.status === "done" ? "bg-accent hover:brightness-110" : "pointer-events-none bg-surface-2 text-muted"}`}>
-              Download MP4
-            </a>
+            {isTour && formats.length > 1 ? (
+              <div className="mt-3 grid grid-cols-2 gap-2">
+                {formats.map((f) => (
+                  <a key={f} href={api.downloadUrl(job.id, f)} className={`block rounded-xl py-2.5 text-center text-sm font-semibold ${job.status === "done" ? "bg-accent hover:brightness-110" : "pointer-events-none bg-surface-2 text-muted"}`}>
+                    {f === "vertical" ? "MP4 9:16" : "MP4 16:9"}
+                  </a>
+                ))}
+              </div>
+            ) : (
+              <a href={api.downloadUrl(job.id)} className={`mt-3 block rounded-xl py-2.5 text-center text-sm font-semibold ${job.status === "done" ? "bg-accent hover:brightness-110" : "pointer-events-none bg-surface-2 text-muted"}`}>
+                Download MP4
+              </a>
+            )}
+
+            <CheckReport checks={job.versions?.find((v) => v.number === job.current_version)?.checks ?? job.checks ?? null} />
 
             <p className="mt-6 text-xs font-medium uppercase tracking-wide text-muted">Versions</p>
             <ul className="mt-2 space-y-2">
@@ -439,6 +525,13 @@ export default function JobDetail({ job, styles, password, plannerAi, onClose, o
           </div>
 
           <div className="min-w-0">
+            {isTour ? (
+              <>
+                {working && <p className="mb-3 rounded-lg bg-accent/10 px-3 py-2 text-sm text-accent">A new version is being made. You can edit again when it is ready.</p>}
+                <TourEditor job={job} password={password} onSaved={onChanged} />
+              </>
+            ) : (
+            <>
             <div className="mb-4 flex rounded-xl border border-line bg-surface-2 p-1 text-sm">
               {([["ask", "Ask AI"], ["edit", "Edit scenes"]] as const).map(([id, label]) => (
                 <button key={id} onClick={() => setTab(id)} className={`flex-1 rounded-lg py-1.5 font-medium ${tab === id ? "bg-accent text-white" : "text-muted hover:text-foreground"}`}>
@@ -450,7 +543,9 @@ export default function JobDetail({ job, styles, password, plannerAi, onClose, o
             {tab === "ask" ? (
               <AskAi job={job} password={password} plannerAi={plannerAi} onApplied={onChanged} />
             ) : (
-              <EditScenes job={job} styles={styles} password={password} onSaved={onChanged} />
+              <EditScenes job={job} brands={brands} password={password} onSaved={onChanged} />
+            )}
+            </>
             )}
           </div>
         </div>

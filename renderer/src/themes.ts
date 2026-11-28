@@ -2,46 +2,13 @@ import { loadFont as loadInter } from "@remotion/google-fonts/Inter";
 import { loadFont as loadMontserrat } from "@remotion/google-fonts/Montserrat";
 import { loadFont as loadFraunces } from "@remotion/google-fonts/Fraunces";
 import { loadFont as loadDMSans } from "@remotion/google-fonts/DMSans";
-import { loadFont as loadInstrumentSerif } from "@remotion/google-fonts/InstrumentSerif";
-import { loadFont as loadOswald } from "@remotion/google-fonts/Oswald";
-import { loadFont as loadManrope } from "@remotion/google-fonts/Manrope";
+import { emphasisSerif, loadBrandFont } from "./fonts";
 import type { TemplateName } from "./types";
 
 const inter = loadInter("normal", { weights: ["400", "600", "800"], subsets: ["latin"] });
 const montserrat = loadMontserrat("normal", { weights: ["600", "900"], subsets: ["latin"] });
 const fraunces = loadFraunces("normal", { weights: ["600", "800"], subsets: ["latin"] });
 const dmSans = loadDMSans("normal", { weights: ["400", "700"], subsets: ["latin"] });
-const instrumentSerif = loadInstrumentSerif("italic", { weights: ["400"], subsets: ["latin"] });
-const oswald = loadOswald("normal", { weights: ["500", "700"], subsets: ["latin"] });
-const manrope = loadManrope("normal", { weights: ["500", "800"], subsets: ["latin"] });
-
-const FONTS: Record<string, { family: string; weight: number }> = {
-  inter: { family: inter.fontFamily, weight: 800 },
-  montserrat: { family: montserrat.fontFamily, weight: 900 },
-  fraunces: { family: fraunces.fontFamily, weight: 800 },
-  dmsans: { family: dmSans.fontFamily, weight: 700 },
-  oswald: { family: oswald.fontFamily, weight: 700 },
-  manrope: { family: manrope.fontFamily, weight: 800 },
-};
-
-/** Look derived from a reference video (sent by the backend as props.style). */
-export type StyleOverride = {
-  name: string;
-  bg: string;
-  bg2: string;
-  text: string;
-  muted: string;
-  accent: string;
-  accent2: string;
-  card: string;
-  cardBorder: string;
-  dark: boolean;
-  titleFont: string;
-  bodyFont: string;
-  emphasis: "color" | "serif_italic";
-  uppercase: boolean;
-  backdrop: "glow" | "rays" | "plain";
-};
 
 export type Theme = {
   name: TemplateName;
@@ -136,30 +103,71 @@ export const getTheme = (name: string): Theme => {
   return { ...t, light: t.name === "minimal", backdrop: "glow" };
 };
 
-export const themeFromStyle = (s: StyleOverride): Theme => {
-  const title = FONTS[s.titleFont] ?? FONTS.inter;
-  const body = FONTS[s.bodyFont] ?? FONTS.inter;
+/** A brand kit from the website (props.brand); the renderer derives a full theme from it. */
+export type BrandLook = {
+  bg: string;
+  text: string;
+  accent: string;
+  accent2: string;
+  title_font: string;
+  body_font: string;
+  uppercase: boolean;
+  subtitle_style: "box" | "outline";
+  backdrop: "glow" | "rays" | "plain";
+  emphasis: "color" | "serif_italic";
+};
+
+const rgb = (hex: string): [number, number, number] => {
+  const n = parseInt(hex.replace("#", "").slice(0, 6), 16) || 0;
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+};
+const toHex = (c: number[]) => "#" + c.map((v) => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, "0")).join("");
+/** a blended towards b by t (0..1). */
+const mix = (a: string, b: string, t: number) => {
+  const [x, y] = [rgb(a), rgb(b)];
+  return toHex(x.map((v, i) => v + (y[i] - v) * t));
+};
+const rgba = (hex: string, alpha: number) => `rgba(${rgb(hex).join(",")},${alpha})`;
+/** Relative luminance 0 (black) .. 1 (white). */
+const luminance = (hex: string) => {
+  const [r, g, b] = rgb(hex).map((v) => {
+    const s = v / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+
+export const themeFromBrand = (b: BrandLook): Theme => {
+  const light = luminance(b.bg) > 0.4;
+  const outline = b.subtitle_style === "outline";
+  const title = loadBrandFont(b.title_font);
+  const body = loadBrandFont(b.body_font);
   return {
-    name: s.dark ? "modern" : "minimal",
-    light: !s.dark,
-    backdrop: s.backdrop,
-    emphasisFont: s.emphasis === "serif_italic" ? instrumentSerif.fontFamily : undefined,
-    bg: s.bg,
-    bg2: s.bg2,
-    text: s.text,
-    muted: s.muted,
-    accent: s.accent,
-    accent2: s.accent2,
-    card: s.card,
-    cardBorder: s.cardBorder,
+    // "bold" turns on the outlined captions and sharper chart bars; light/dark is set below.
+    name: outline ? "bold" : light ? "minimal" : "modern",
+    light,
+    backdrop: b.backdrop,
+    emphasisFont: b.emphasis === "serif_italic" ? emphasisSerif() : undefined,
+    bg: b.bg,
+    bg2: light ? mix(b.bg, b.text, 0.07) : mix(b.bg, b.accent, 0.14),
+    text: b.text,
+    muted: mix(b.text, b.bg, 0.38),
+    accent: b.accent,
+    accent2: b.accent2,
+    card: light ? (luminance(b.bg) > 0.9 ? mix(b.bg, b.text, 0.04) : "#FFFFFF") : outline ? mix(b.bg, b.text, 0.05) : "rgba(255,255,255,0.06)",
+    cardBorder: outline ? b.accent : light ? rgba(b.text, 0.1) : "rgba(255,255,255,0.14)",
     titleFont: title.family,
     bodyFont: body.family,
-    titleWeight: title.weight,
-    titleUpper: s.uppercase,
-    captionUpper: s.uppercase,
-    captionText: s.text,
-    captionActive: s.accent,
-    captionBg: s.dark ? "rgba(0,0,0,0.45)" : "rgba(255,255,255,0.85)",
-    captionStroke: null,
+    titleWeight: title.title,
+    titleUpper: b.uppercase,
+    captionUpper: b.uppercase,
+    captionText: light ? b.text : "#FFFFFF",
+    captionActive: b.accent,
+    captionBg: outline ? "transparent" : light ? "rgba(255,255,255,0.85)" : rgba(b.bg, 0.72),
+    captionStroke: outline ? (light ? "#FFFFFF" : "#000000") : null,
   };
 };
+
+/** Theme for a render: the brand kit when one is sent, otherwise the built-in theme. */
+export const resolveTheme = (template: string, brand?: BrandLook | null): Theme =>
+  brand ? themeFromBrand(brand) : getTheme(template);

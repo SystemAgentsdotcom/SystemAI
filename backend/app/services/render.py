@@ -11,9 +11,15 @@ import threading
 from pathlib import Path
 from typing import Callable
 
-from app.config import INTERNAL_BASE_URL, RENDERER_DIR, VIDEO_FPS
+from app.auth import INTERNAL_TOKEN
+from app.config import INTERNAL_BASE_URL, RENDER_TIMEOUT_MINUTES, RENDERER_DIR, TEMPLATES, VIDEO_FPS
 
 LOCALES = {"id": "id-ID", "en": "en-US", "ms": "ms-MY"}
+
+
+def internal_media_url(job_id: str, name: str) -> str:
+    """URL the headless renderer uses for a job file (works when the site is password protected)."""
+    return f"{INTERNAL_BASE_URL}/media/{job_id}/{name}?internal={INTERNAL_TOKEN}"
 
 
 def _norm(w: str) -> str:
@@ -59,7 +65,7 @@ def _timed_scene(scene: dict, beat: dict, words: list[dict], start: int, dur: in
 
 
 def build_props(job_id: str, template: str, beats: list[dict], scenes: list[dict], words: list[dict],
-                duration: float, language: str | None, show_captions: bool, style: dict | None = None,
+                duration: float, language: str | None, show_captions: bool, brand: dict | None = None,
                 sfx: bool = True) -> dict:
     fps = VIDEO_FPS
     total = max(1, math.ceil(duration * fps))
@@ -73,10 +79,11 @@ def build_props(job_id: str, template: str, beats: list[dict], scenes: list[dict
         "sfx": sfx,
         "fps": fps,
         "durationInFrames": total,
-        "template": template if not template.startswith("style:") else "modern",
-        "style": style,
+        "template": template if template in TEMPLATES else "modern",
+        # A brand kit look (colours, fonts…); None = the built-in theme named by "template".
+        "brand": brand,
         "locale": LOCALES.get(language or "", "en-US"),
-        "audioSrc": f"{INTERNAL_BASE_URL}/media/{job_id}/audio.wav",
+        "audioSrc": internal_media_url(job_id, "audio.wav"),
         "showCaptions": show_captions,
         "scenes": out_scenes,
         "words": [
@@ -87,16 +94,24 @@ def build_props(job_id: str, template: str, beats: list[dict], scenes: list[dict
 
 
 def build_th_props(job_id: str, template: str, beats: list[dict], scenes: list[dict], words: list[dict],
-                   duration: float, language: str | None, show_captions: bool, style: dict | None = None,
-                   face_y: float = 0.36, sfx: bool = True) -> dict:
+                   duration: float, language: str | None, show_captions: bool, brand: dict | None = None,
+                   face_y: float = 0.36, sfx: bool = True, photos: list[dict] | None = None,
+                   music: dict | None = None) -> dict:
     """Props for the TalkingHead composition: same scenes/words as the voice-over mode plus the
     speaker footage (the prepared working copy) and a layout per scene."""
-    props = build_props(job_id, template, beats, scenes, words, duration, language, show_captions, style, sfx=sfx)
+    props = build_props(job_id, template, beats, scenes, words, duration, language, show_captions, brand=brand, sfx=sfx)
     props.pop("audioSrc", None)
+    photos = photos or []
+    for sc in props["scenes"]:
+        # A B-roll beat whose photo is gone (or never existed) falls back to the speaker.
+        if sc.get("layout") == "broll" and not (isinstance(sc.get("photo"), int) and 0 <= sc["photo"] < len(photos)):
+            sc["layout"] = "speaker"
     props.update({
         "composition": "TalkingHead",
-        "videoSrc": f"{INTERNAL_BASE_URL}/media/{job_id}/proxy.mp4",
+        "videoSrc": internal_media_url(job_id, "proxy.mp4"),
         "faceY": face_y,
+        "photos": photos,
+        "music": music,
     })
     return props
 
@@ -118,6 +133,16 @@ def run_render(props_path: Path, out_path: Path, on_progress: Callable[[float], 
     err_lines: list[str] = []
     reader = threading.Thread(target=lambda: err_lines.extend(proc.stderr), daemon=True)
     reader.start()
+    timed_out = threading.Event()
+
+    def stop() -> None:
+        timed_out.set()
+        proc.kill()
+
+    timer = threading.Timer(RENDER_TIMEOUT_MINUTES * 60, stop) if RENDER_TIMEOUT_MINUTES > 0 else None
+    if timer:
+        timer.daemon = True
+        timer.start()
     for line in proc.stdout:
         line = line.strip()
         if line.startswith("PROGRESS "):
@@ -126,10 +151,27 @@ def run_render(props_path: Path, out_path: Path, on_progress: Callable[[float], 
             except ValueError:
                 pass
     code = proc.wait()
+    if timer:
+        timer.cancel()
     reader.join(timeout=5)
+    if timed_out.is_set():
+        out_path.unlink(missing_ok=True)
+        raise RuntimeError(f"Rendering took longer than {RENDER_TIMEOUT_MINUTES:g} minutes and was stopped. "
+                           "Try a shorter video or set RENDER_TIMEOUT_MINUTES higher.")
     if code != 0 or not out_path.exists():
-        tail = "".join(err_lines)[-1500:].strip()
-        raise RuntimeError(f"Rendering failed (code {code}). {tail}")
+        raise RuntimeError(f"Rendering failed (code {code}). {_render_error(err_lines)}")
+
+
+# Harmless warnings Remotion prints in containers; they hide the real error.
+_NOISE = re.compile(r"Detected differing memory amounts|Memory reported by|inadvertently set the --memory|"
+                    r"Using the lower amount of memory", re.I)
+
+
+def _render_error(lines: list[str]) -> str:
+    """The useful part of the renderer's error output: the first 'Error' line and what follows."""
+    useful = [ln.rstrip() for ln in lines if ln.strip() and not _NOISE.search(ln)]
+    start = next((i for i, ln in enumerate(useful) if re.match(r"\s*(\w*Error|error)\b", ln)), max(0, len(useful) - 12))
+    return "\n".join(useful[start:start + 12])[-1500:].strip()
 
 
 def write_json(data, path: Path) -> None:

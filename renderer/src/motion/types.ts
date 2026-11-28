@@ -1,4 +1,4 @@
-import type { StyleOverride } from "../themes";
+import type { BrandLook } from "../themes";
 import type { TemplateName, WordData } from "../types";
 
 export type SceneType =
@@ -43,8 +43,8 @@ export type MotionProps = {
   fps: number;
   durationInFrames: number;
   template: TemplateName;
-  /** Look from a reference video; overrides template when present. */
-  style?: StyleOverride | null;
+  /** Brand kit look; overrides template when present. */
+  brand?: BrandLook | null;
   locale: string;
   audioSrc: string | null;
   showCaptions: boolean;

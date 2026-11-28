@@ -1,8 +1,7 @@
 # AI Video Generator - first-time setup for Windows 10/11.
 # Run it with "Windows - 1 Setup (first time only).bat". Safe to run again: finished steps are skipped/refreshed.
 param(
-    [switch]$NoVision,    # skip the optional 3.3 GB vision model (reference styles)
-    [switch]$Unattended   # no questions: vision model yes (unless -NoVision), Cloudflare Tunnel no
+    [switch]$Unattended   # no questions: Cloudflare Tunnel no
 )
 
 $ErrorActionPreference = 'Stop'
@@ -79,13 +78,6 @@ try { Invoke-RestMethod 'http://127.0.0.1:11434/api/version' -TimeoutSec 2 | Out
 Say '  Scene planner model qwen3:4b (2.5 GB)...'
 ollama pull qwen3:4b
 if ($LASTEXITCODE -ne 0) { Fail 'Downloading the scene planner model failed.' }
-if (-not $NoVision) {
-    $answer = if ($Unattended) { 'y' } else { Read-Host '  Also install the vision model for "Style from a reference video"? 3.3 GB (Y/n)' }
-    if ($answer -notmatch '^[nN]') {
-        ollama pull qwen3-vl:4b
-        if ($LASTEXITCODE -ne 0) { Say '  [!] Vision model download failed; reference styles will use colours and pacing only.' Yellow }
-    }
-}
 Say '  [ok] AI models' Green
 
 Step '6/6 Settings'

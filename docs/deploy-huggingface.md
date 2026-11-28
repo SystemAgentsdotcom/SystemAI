@@ -1,41 +1,44 @@
-# Cara meng-online-kan di Hugging Face Spaces
+# Putting the website online with Hugging Face Spaces
 
-> **Perhatian (27 Nov 2026):** Space Docker di Hugging Face sekarang **wajib paket berbayar (PRO)**.
-> Yang masih gratis hanya Static Space. Untuk versi gratis, pakai `Jalankan Website.bat` (website online dari komputermu).
-> Panduan di bawah hanya berlaku kalau kamu berlangganan PRO.
+> **Note (27 Nov 2026):** Docker Spaces on Hugging Face now **require a paid (PRO) plan**.
+> Only Static Spaces are still free. For a free option, use `Windows/Mac - 3 Start Website (online link)`
+> (the website goes online from your own computer), or GitHub Codespaces ([codespaces.md](codespaces.md)).
+> The guide below only applies if you subscribe to PRO.
+> A free cloud alternative: your own server with Docker, see [deploy-cloud.md](deploy-cloud.md).
 
-Website, server, Whisper dan Remotion semuanya berjalan dalam **satu Space** gratis.
-Kamu cukup punya akun Hugging Face. Tidak perlu kartu kredit.
+The website, server, Whisper and Remotion all run in **one Space**.
+The local AI (Ollama) is not included in the Space, so scenes are planned with simple rules.
 
-## 1. Buat akun Hugging Face
-1. Buka https://huggingface.co/join dan daftar (gratis).
-2. Konfirmasi email kamu.
+## 1. Create a Hugging Face account
+1. Open https://huggingface.co/join and sign up (free).
+2. Confirm your email.
 
-## 2. Buat Space baru
-1. Buka https://huggingface.co/new-space
-2. Isi:
-   - **Space name:** misalnya `ai-video-generator`
-   - **License:** bebas (misalnya `other`)
-   - **Select the Space SDK:** pilih **Docker** → template **Blank**
+## 2. Create a new Space
+1. Open https://huggingface.co/new-space
+2. Fill in:
+   - **Space name:** for example `ai-video-generator`
+   - **License:** any (for example `other`)
+   - **Select the Space SDK:** choose **Docker** → **Blank** template
    - **Space hardware:** **CPU basic · FREE**
-   - **Visibility:** **Public**. (Kalau Private, website tidak bisa dibuka tanpa login Hugging Face. Kita kunci pakai password aplikasi saja.)
-3. Klik **Create Space**.
+   - **Visibility:** **Public**. (A private Space cannot be opened without a Hugging Face login. The app's own password protects it.)
+3. Click **Create Space**.
 
-## 3. Pasang password website
-Di halaman Space → **Settings** → **Variables and secrets** → **New secret**:
+## 3. Set the website password
+On the Space page → **Settings** → **Variables and secrets** → **New secret**:
 - **Name:** `APP_PASSWORD`
-- **Value:** password pilihanmu (ini yang nanti diketik di website)
+- **Value:** a password of your choice (you type this on the website)
 
-Opsional, sebagai **Variable** biasa:
-- `WHISPER_LANGUAGE` = `id` kalau narasimu selalu bahasa Indonesia (lebih akurat dan sedikit lebih cepat).
+Optional, as a normal **Variable**:
+- `WHISPER_LANGUAGE`: `en` (English) by default. Set `id`, `es`, … if your narration is almost always in
+  another language; each video can still pick its own language.
 
-## 4. Buat token untuk upload kode
-1. Buka https://huggingface.co/settings/tokens → **Create new token**
-2. Pilih tipe **Write**, beri nama misalnya `upload-space`, lalu klik **Create**.
-3. Salin tokennya. **Jangan bagikan token ini ke siapa pun, termasuk di chat.**
+## 4. Create a token for uploading the code
+1. Open https://huggingface.co/settings/tokens → **Create new token**
+2. Choose the **Write** type, name it for example `upload-space`, then click **Create**.
+3. Copy the token. **Never share this token with anyone, including in a chat.**
 
-## 5. Kirim kode ke Space
-Jalankan di terminal, dari folder `ai-video-generator`. Ganti `USERNAME` dengan nama akun Hugging Face kamu:
+## 5. Send the code to the Space
+Run this in a terminal, from the `ai-video-generator` folder. Replace `USERNAME` with your Hugging Face account name:
 
 ```bash
 git remote add space https://huggingface.co/spaces/USERNAME/ai-video-generator
@@ -44,32 +47,32 @@ git remote add space https://huggingface.co/spaces/USERNAME/ai-video-generator
 git push space main
 ```
 
-Saat diminta login:
-- **Username:** nama akun Hugging Face kamu
-- **Password:** **token** dari langkah 4 (bukan password akun)
+When asked to sign in:
+- **Username:** your Hugging Face account name
+- **Password:** the **token** from step 4 (not your account password)
 
-Kalau push ditolak karena Space sudah punya file awal (README), jalankan sekali:
+If the push is rejected because the Space already has a starter file (README), run once:
 ```bash
 git push space main --force
 ```
 
-## 6. Tunggu proses build
-Buka tab **Logs** di halaman Space. Build pertama butuh sekitar **10–20 menit**, karena harus memasang FFmpeg,
-Chrome, Remotion dan mengunduh model Whisper. Setelah statusnya **Running**, website-mu online di:
+## 6. Wait for the build
+Open the **Logs** tab on the Space page. The first build takes about **10–20 minutes**, because it installs
+FFmpeg, Chrome and Remotion and downloads the Whisper model. Once the status is **Running**, your website is online at:
 
 ```
 https://USERNAME-ai-video-generator.hf.space
 ```
 
-## Update setelah ada perubahan
-Setiap ada perubahan kode, cukup:
+## Updating after changes
+After every code change, just run:
 ```bash
 git push space main
 ```
-Space akan build ulang otomatis.
+The Space rebuilds automatically.
 
-## Batasan versi gratis
-- **Render lebih lambat** daripada di komputermu. Video 1 menit kira-kira 5–10 menit.
-- **Server tidur** kalau tidak dipakai sekitar 2 hari. Saat dibuka lagi, tunggu sekitar 1 menit sampai bangun.
-- **File tidak permanen.** Video bisa hilang kalau Space restart atau build ulang, jadi langsung **download** setelah selesai.
-- **Satu video diproses dalam satu waktu.** Yang lain mengantre.
+## Limits
+- **Rendering is slower** than on your own computer. A 1-minute video takes about 5–10 minutes.
+- **The server sleeps** when it is not used for about 2 days. When you open it again, wait about 1 minute for it to wake up.
+- **Files are not permanent.** Videos can disappear when the Space restarts or rebuilds, so **download** them right after they finish.
+- **One video is processed at a time.** Others wait in the queue.

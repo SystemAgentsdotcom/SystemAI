@@ -1,15 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { api, ApiError, getSavedPassword, savePassword, type Health, type Job, type Style } from "@/lib/api";
+import { api, ApiError, getSavedPassword, savePassword, type Brand, type Health, type Job } from "@/lib/api";
 import CreateForm from "./CreateForm";
 import JobDetail from "./JobDetail";
 import JobList from "./JobList";
 import PasswordGate from "./PasswordGate";
-import StylesPage from "./StylesPage";
 
 type AuthState = "checking" | "locked" | "ready" | "offline";
-type Tab = "create" | "styles";
 
 /** Works out whether the site is open, locked, or the server is unreachable. */
 async function resolveAuth(): Promise<{ state: AuthState; pw: string; health: Health | null }> {
@@ -35,9 +33,8 @@ export default function App() {
   const [auth, setAuth] = useState<AuthState>("checking");
   const [health, setHealth] = useState<Health | null>(null);
   const [password, setPassword] = useState("");
-  const [tab, setTab] = useState<Tab>("create");
   const [jobs, setJobs] = useState<Job[]>([]);
-  const [styles, setStyles] = useState<Style[]>([]);
+  const [brands, setBrands] = useState<Brand[]>([]);
   const [openId, setOpenId] = useState<string | null>(null);
   const [listError, setListError] = useState<string | null>(null);
 
@@ -52,10 +49,10 @@ export default function App() {
   useEffect(connect, [connect]);
 
   const refresh = useCallback(() => {
-    Promise.all([api.listJobs(password), api.listStyles(password)]).then(
-      ([j, s]) => {
+    Promise.all([api.listJobs(password), api.listBrands(password)]).then(
+      ([j, b]) => {
         setJobs(j);
-        setStyles(s);
+        setBrands(b);
         setListError(null);
       },
       (e) => {
@@ -70,9 +67,7 @@ export default function App() {
   }, [password]);
 
   // Poll quickly while anything is working, slowly otherwise.
-  const busy =
-    jobs.some((j) => j.status === "queued" || j.status === "processing") ||
-    styles.some((s) => s.status === "queued" || s.status === "processing");
+  const busy = jobs.some((j) => j.status === "queued" || j.status === "processing");
   useEffect(() => {
     if (auth !== "ready") return;
     refresh();
@@ -93,23 +88,9 @@ export default function App() {
           </div>
           <div>
             <h1 className="text-lg font-semibold leading-tight">AI Video Generator</h1>
-            <p className="text-sm text-muted">Voice-over or talking-head footage → edited 9:16 video</p>
+            <p className="text-sm text-muted">Voice-over, talking-head footage or property photos → edited video</p>
           </div>
         </div>
-        {auth === "ready" && (
-          <nav className="ml-auto flex rounded-xl border border-line bg-surface p-1 text-sm" aria-label="Sections">
-            {(["create", "styles"] as Tab[]).map((t) => (
-              <button
-                key={t}
-                onClick={() => setTab(t)}
-                aria-current={tab === t ? "page" : undefined}
-                className={`rounded-lg px-4 py-1.5 font-medium transition ${tab === t ? "bg-accent text-white" : "text-muted hover:text-foreground"}`}
-              >
-                {t === "create" ? "Create" : "Styles"}
-              </button>
-            ))}
-          </nav>
-        )}
       </header>
 
       {auth === "checking" && <p className="text-muted">Connecting to the server…</p>}
@@ -140,19 +121,15 @@ export default function App() {
         />
       )}
 
-      {auth === "ready" && tab === "create" && (
+      {auth === "ready" && (
         <div className="grid gap-8 lg:grid-cols-[minmax(0,420px)_minmax(0,1fr)]">
-          <CreateForm password={password} styles={styles} onCreated={(job) => setJobs((prev) => [job, ...prev])} onManageStyles={() => setTab("styles")} />
-          <JobList jobs={jobs} styles={styles} error={listError} password={password} onChanged={refresh} onOpen={setOpenId} />
+          <CreateForm password={password} brands={brands} defaultLanguage={health?.whisper_language ?? "en"} onBrandsChanged={refresh} onCreated={(job) => setJobs((prev) => [job, ...prev])} />
+          <JobList jobs={jobs} brands={brands} retentionDays={health?.retention_days ?? 0} error={listError} password={password} onChanged={refresh} onOpen={setOpenId} />
         </div>
       )}
 
-      {auth === "ready" && tab === "styles" && (
-        <StylesPage styles={styles} password={password} visionModel={health?.vision_ai ?? null} onChanged={refresh} />
-      )}
-
       {openJob && (
-        <JobDetail job={openJob} styles={styles} password={password} plannerAi={health?.planner_ai ?? false} onClose={() => setOpenId(null)} onChanged={refresh} />
+        <JobDetail job={openJob} brands={brands} password={password} plannerAi={health?.planner_ai ?? false} onClose={() => setOpenId(null)} onChanged={refresh} />
       )}
     </div>
   );

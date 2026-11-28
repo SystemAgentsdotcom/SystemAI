@@ -1,24 +1,25 @@
-// GitHub Codespaces: installs everything on first start and runs the website on port 8000.
-// Open the "Ports" tab (or the pop-up) to view the website.
 {
+  // AI Video Generator in GitHub Codespaces: the whole website runs on GitHub's cloud computer.
+  // Guide: docs/codespaces.md
   "name": "AI Video Generator",
   "image": "mcr.microsoft.com/devcontainers/python:1-3.12-bookworm",
   "features": {
-    "ghcr.io/devcontainers/features/node:1": { "version": "22" }
+    "ghcr.io/devcontainers/features/node:1": { "version": "22" },
+    "ghcr.io/devcontainers/features/github-cli:1": {}
   },
-  // Whisper + headless Chrome rendering need memory; 2-core / 8 GB is the minimum that works.
-  "hostRequirements": { "memory": "8gb" },
-  // One-time install (about 10 minutes): system libraries, Python and Node packages, Whisper model.
-  "postCreateCommand": "bash scripts/setup-linux.sh",
-  // Open the editor only after setup has finished, so the website start below never runs too early.
+  // 4 cores / 16 GB: rendering and the local AI need it. Uses the free monthly quota 2x as fast as 2 cores.
+  "hostRequirements": { "cpus": 4, "memory": "16gb", "storage": "32gb" },
+  // Once, when the codespace is created (about 15-25 minutes).
+  "postCreateCommand": "bash scripts/codespace-setup.sh",
+  // Every time the codespace starts: starts the AI and the website in the background.
+  "postStartCommand": "bash scripts/codespace-start.sh",
+  // Open the editor only once the first-time setup has finished.
   "waitFor": "postCreateCommand",
-  // Every time the Codespace starts or resumes: start the website.
-  "postAttachCommand": "bash scripts/start-linux.sh",
   "forwardPorts": [8000],
   "portsAttributes": {
     "8000": { "label": "Website", "onAutoForward": "openBrowser" }
   },
   "customizations": {
-    "codespaces": { "openFiles": ["README.md"] }
+    "codespaces": { "openFiles": ["docs/codespaces.md"] }
   }
 }

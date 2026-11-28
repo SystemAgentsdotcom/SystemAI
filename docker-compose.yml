@@ -1,0 +1,84 @@
+# AI Video Generator on your own server (free, self-hosted). Full guide: docs/deploy-cloud.md
+#
+#   cp deploy/.env.example .env      # then set APP_PASSWORD (and DOMAIN for HTTPS)
+#   docker compose up -d --build              # website on http://SERVER-IP:8000
+#   docker compose --profile https up -d      # + free HTTPS certificate on https://DOMAIN
+#
+# Services:
+#   app          website + API + Whisper + Remotion + FFmpeg (one video at a time)
+#   ollama       the local AI that plans scenes, handles "Ask AI" and studies reference styles
+#   ollama-pull  downloads the AI models once, then exits
+#   caddy        (profile "https") HTTPS reverse proxy with an automatic Let's Encrypt certificate
+
+services:
+  app:
+    build: .
+    image: ai-video-generator:latest
+    restart: unless-stopped
+    ports:
+      - "${APP_BIND:-0.0.0.0}:${APP_PORT:-8000}:7860"
+    environment:
+      APP_PASSWORD: ${APP_PASSWORD:?Set APP_PASSWORD in .env}
+      OLLAMA_URL: http://ollama:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3:4b}
+      WHISPER_LANGUAGE: ${WHISPER_LANGUAGE:-en}
+      REMOTION_CONCURRENCY: ${REMOTION_CONCURRENCY:-2}
+      RENDER_TIMEOUT_MINUTES: ${RENDER_TIMEOUT_MINUTES:-90}
+      JOB_RETENTION_DAYS: ${JOB_RETENTION_DAYS:-30}
+      MIN_FREE_DISK_MB: ${MIN_FREE_DISK_MB:-2048}
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-50}
+      MAX_VIDEO_MB: ${MAX_VIDEO_MB:-2048}
+      # Trust X-Forwarded-* headers from the reverse proxy (real visitor IP, https cookies).
+      FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1}
+    volumes:
+      - storage:/home/user/app/storage
+    # Headless Chrome (Remotion) needs more shared memory than Docker's 64 MB default.
+    shm_size: 1gb
+    depends_on:
+      - ollama
+
+  ollama:
+    image: ollama/ollama:0.40.17
+    restart: unless-stopped
+    environment:
+      OLLAMA_KEEP_ALIVE: ${OLLAMA_KEEP_ALIVE:-10m}
+    volumes:
+      - ollama:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+
+  ollama-pull:
+    image: ollama/ollama:0.40.17
+    restart: "no"
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+      MODELS: ${OLLAMA_PULL:-qwen3:4b}
+    entrypoint: ["sh", "-c", "for m in $$MODELS; do echo \"pulling $$m\"; ollama pull $$m || exit 1; done"]
+    depends_on:
+      ollama:
+        condition: service_healthy
+
+  caddy:
+    image: caddy:2.11
+    profiles: ["https"]
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN:-localhost}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - app
+
+volumes:
+  storage:
+  ollama:
+  caddy-data:
+  caddy-config:
