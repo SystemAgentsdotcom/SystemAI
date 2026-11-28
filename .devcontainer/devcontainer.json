@@ -10,6 +10,8 @@
   "hostRequirements": { "memory": "8gb" },
   // One-time install (about 10 minutes): system libraries, Python and Node packages, Whisper model.
   "postCreateCommand": "bash scripts/setup-linux.sh",
+  // Open the editor only after setup has finished, so the website start below never runs too early.
+  "waitFor": "postCreateCommand",
   // Every time the Codespace starts or resumes: start the website.
   "postAttachCommand": "bash scripts/start-linux.sh",
   "forwardPorts": [8000],

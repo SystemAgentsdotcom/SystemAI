@@ -17,6 +17,11 @@ stop_server() { pkill -f "uvicorn app.main:app" 2>/dev/null; sleep 0.5; }
 
 if [ "${1:-}" = "--stop" ]; then stop_server; green '  Website stopped.'; exit 0; fi
 
+# When the Codespace was just created, setup may still be running: wait for it.
+if pgrep -f "scripts/setup-linux.sh" >/dev/null 2>&1; then
+  yellow '  Setup is still running (first start takes 10-15 minutes). Waiting for it to finish...'
+  while pgrep -f "scripts/setup-linux.sh" >/dev/null 2>&1; do sleep 5; done
+fi
 [ -x "$PY" ] || { red '  Setup has not been run yet. Run: bash scripts/setup-linux.sh'; exit 1; }
 
 # Pick up packages added by a code update, then make sure the website is built.
