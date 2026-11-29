@@ -21,16 +21,42 @@ def _run(args: list[str]) -> subprocess.CompletedProcess:
     return result
 
 
+def _audio_input(src: Path) -> tuple[list[str], str]:
+    """Which audio track to use and how to bring it to plain mono/stereo.
+
+    Phone videos can hold several audio tracks (iPhone: stereo plus a 4-channel "spatial audio"
+    track) or tracks with an unusual or unknown channel layout. FFmpeg picks the track with the most
+    channels by default, and some FFmpeg versions then fail with "Cannot select channel layout".
+    So: use the first track with 1-2 channels (else the first track), and fold anything with more
+    channels down to its first channel (the omni/front channel, which carries the speech).
+    Returns (["-map", "0:a:N"], filter prefix ending in "," or "")."""
+    try:
+        out = _run([_bin("ffprobe"), "-v", "error", "-select_streams", "a", "-show_entries", "stream=channels",
+                    "-of", "json", str(src)])
+        channels = [int(s.get("channels") or 0) for s in json.loads(out.stdout).get("streams", [])]
+    except (RuntimeError, ValueError):
+        channels = []
+    if not channels:
+        return [], ""
+    index = next((i for i, c in enumerate(channels) if 1 <= c <= 2), 0)
+    prefix = "pan=mono|c0=c0," if channels[index] > 2 else ""
+    return ["-map", f"0:a:{index}"], prefix
+
+
 def normalize_audio(src: Path, dst: Path) -> None:
     """Converts any input audio to 44.1 kHz stereo WAV, used by both Whisper and the renderer."""
-    _run([_bin("ffmpeg"), "-y", "-hide_banner", "-loglevel", "error", "-i", str(src),
-          "-vn", "-ac", "2", "-ar", "44100", "-c:a", "pcm_s16le", str(dst)])
+    maps, prefix = _audio_input(src)
+    _run([_bin("ffmpeg"), "-y", "-hide_banner", "-loglevel", "error", "-i", str(src), *maps,
+          "-vn", "-af", prefix + "aresample=44100,aformat=sample_rates=44100:channel_layouts=stereo",
+          "-c:a", "pcm_s16le", str(dst)])
 
 
 def speech_wav(src: Path, dst: Path) -> None:
     """16 kHz mono WAV, the format Whisper expects."""
-    _run([_bin("ffmpeg"), "-y", "-hide_banner", "-loglevel", "error", "-i", str(src),
-          "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(dst)])
+    maps, prefix = _audio_input(src)
+    _run([_bin("ffmpeg"), "-y", "-hide_banner", "-loglevel", "error", "-i", str(src), *maps,
+          "-vn", "-af", prefix + "aresample=16000,aformat=sample_rates=16000:channel_layouts=mono",
+          "-c:a", "pcm_s16le", str(dst)])
 
 
 def audio_duration(path: Path) -> float:
@@ -72,7 +98,10 @@ def make_proxy(src: Path, dst: Path, keep: list[tuple[float, float]] | None, on_
     else:
         vf = (f"scale=-2:1920,crop=1080:1920:'max(0,min(iw-1080,iw*{crop_x:.4f}-540))':0,"
               "fps=30,format=yuv420p")
-    af = (CLEAN_VOICE + ",aresample=48000") if clean_voice else "aresample=48000"
+    maps, prefix = _audio_input(src)
+    # End on a layout every AAC encoder accepts (the source can be mono, stereo or something odd).
+    af = prefix + ((CLEAN_VOICE + ",") if clean_voice else "") + \
+        "aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo"
     total = None
     if keep:
         expr = "+".join(f"between(t,{a:.3f},{b:.3f})" for a, b in keep)
@@ -80,7 +109,7 @@ def make_proxy(src: Path, dst: Path, keep: list[tuple[float, float]] | None, on_
         af = f"aselect='{expr}',asetpts=N/SR/TB," + af
         total = sum(b - a for a, b in keep)
     total = total or probe_video(src)["duration"]
-    args = [_bin("ffmpeg"), "-y", "-hide_banner", "-loglevel", "error", "-i", str(src),
+    args = [_bin("ffmpeg"), "-y", "-hide_banner", "-loglevel", "error", "-i", str(src), "-map", "0:v:0", *maps,
             "-vf", vf, "-af", af, "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-g", "15",
             "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "-progress", "pipe:1", "-nostats", str(dst)]
     proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace")
