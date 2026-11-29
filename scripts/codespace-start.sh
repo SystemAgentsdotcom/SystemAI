@@ -18,7 +18,31 @@ if [ ! -f "$ROOT/storage/.default-language-en" ] && [ -f "$ROOT/backend/.env" ];
   touch "$ROOT/storage/.default-language-en"
 fi
 
-# After "git pull": bring the Python packages and the website up to date. Runs only when the code
+# One-time: the website no longer has a password by default. Remove the random password that older
+# setups generated (a password from a Codespaces secret named APP_PASSWORD is kept).
+if [ ! -f "$ROOT/storage/.password-default-off" ] && [ -f "$ROOT/backend/.env" ]; then
+  [ -z "${APP_PASSWORD:-}" ] && sed -i 's/^APP_PASSWORD=.*/APP_PASSWORD=/' "$ROOT/backend/.env"
+  touch "$ROOT/storage/.password-default-off"
+fi
+
+# Automatic update: take the newest code from GitHub. Only fast-forwards, so nothing local is ever
+# overwritten; if that is not possible the current version keeps running and a hint is shown.
+if git -C "$ROOT" rev-parse --abbrev-ref '@{u}' >/dev/null 2>&1; then
+  echo "Checking GitHub for a newer version..."
+  BEFORE=$(git -C "$ROOT" rev-parse HEAD 2>/dev/null)
+  if timeout 120 git -C "$ROOT" pull --ff-only -q 2>"$LOGS/update.log"; then
+    # Updated: continue with the new version of this script (once).
+    if [ "$(git -C "$ROOT" rev-parse HEAD 2>/dev/null)" != "$BEFORE" ] && [ -z "${AIVG_UPDATED:-}" ]; then
+      echo "  New version downloaded."
+      AIVG_UPDATED=1 exec bash "$ROOT/scripts/codespace-start.sh" "$@"
+    fi
+  else
+    echo "  [!] Could not update automatically (see storage/logs/update.log). The current version keeps running."
+    echo "      To force the newest version: git fetch && git reset --hard @{u} && bash scripts/codespace-start.sh"
+  fi
+fi
+
+# After an update: bring the Python packages and the website up to date. Runs only when the code
 # changed since the last start (takes 1-3 minutes then; otherwise nothing happens).
 STAMP="$ROOT/storage/.built-commit"
 COMMIT=$(git -C "$ROOT" rev-parse HEAD 2>/dev/null || echo unknown)
@@ -59,5 +83,10 @@ if [ -n "${CODESPACE_NAME:-}" ]; then
 else
   URL="http://localhost:$PORT"
 fi
-printf '%s\nPassword: %s\n' "$URL" "$PW" > "$ROOT/LINK-WEBSITE.txt"
-printf '\n\033[32m  WEBSITE:  %s\n  Password: %s\033[0m\n  (also saved in LINK-WEBSITE.txt)\n\n' "$URL" "$PW"
+if [ -n "$PW" ]; then
+  printf '%s\nPassword: %s\n' "$URL" "$PW" > "$ROOT/LINK-WEBSITE.txt"
+  printf '\n\033[32m  WEBSITE:  %s\n  Password: %s\033[0m\n  (also saved in LINK-WEBSITE.txt)\n\n' "$URL" "$PW"
+else
+  printf '%s\n(no password)\n' "$URL" > "$ROOT/LINK-WEBSITE.txt"
+  printf '\n\033[32m  WEBSITE:  %s\033[0m\n  No password: anyone with this link can use the website.\n  (link also saved in LINK-WEBSITE.txt)\n\n' "$URL"
+fi

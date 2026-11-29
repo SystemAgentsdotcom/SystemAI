@@ -63,17 +63,18 @@ install_ai() {
 }
 install_ai || echo "  [!] The local AI could not be installed; the website works without it (run setup again to retry)."
 
-step "6/6 Settings and password"
+step "6/6 Settings"
 [ -f backend/.env ] || cp backend/.env.example backend/.env
-if ! grep -qE '^APP_PASSWORD=.+' backend/.env; then
-  # A Codespaces secret named APP_PASSWORD wins; otherwise a random password is generated.
-  PW="${APP_PASSWORD:-$(python3 -c 'import secrets, string; print("".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(12)))')}"
+# No website password by default (anyone with the link can use it). To require one, add a Codespaces
+# secret named APP_PASSWORD (GitHub > Settings > Codespaces > Secrets) or set APP_PASSWORD in backend/.env.
+if [ -n "${APP_PASSWORD:-}" ] && ! grep -qE '^APP_PASSWORD=.+' backend/.env; then
   if grep -q '^APP_PASSWORD=' backend/.env; then
-    sed -i "s/^APP_PASSWORD=.*/APP_PASSWORD=$PW/" backend/.env
+    sed -i "s/^APP_PASSWORD=.*/APP_PASSWORD=$APP_PASSWORD/" backend/.env
   else
-    echo "APP_PASSWORD=$PW" >> backend/.env
+    echo "APP_PASSWORD=$APP_PASSWORD" >> backend/.env
   fi
 fi
+touch storage/.password-default-off
 for kv in WHISPER_LANGUAGE=en REMOTION_CONCURRENCY=3 JOB_RETENTION_DAYS=14 MIN_FREE_DISK_MB=1500; do
   grep -q "^${kv%%=*}=" backend/.env || echo "$kv" >> backend/.env
 done

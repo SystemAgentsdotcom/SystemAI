@@ -14,19 +14,18 @@ or a phone. Nothing to install, and no credit or debit card needed.
 
 ## First time (once, 15–25 minutes)
 
-1. Open https://github.com/relzvan/ai-video-generator (sign in to GitHub).
+1. Open https://github.com/SystemAgentsdotcom/SystemAI (sign in to GitHub).
 2. Click the green **Code** button → **Codespaces** tab → **…** button → **New with options**.
 3. Fill in:
-   - **Branch:** `main` (or `claude/wizardly-rubin-3nn8v3` if these changes are not merged into `main` yet)
+   - **Branch:** `main`
    - **Machine type:** **4-core**
 4. Click **Create codespace**.
 5. Wait. The terminal at the bottom shows the installation. When it finishes you see:
    ```
    WEBSITE:  https://xxxx-8000.app.github.dev
-   Password: xxxxxxxx
    ```
-   The address and password are also saved in the file **`LINK-WEBSITE.txt`** (see the file list on the left).
-6. Open that address in a new tab and enter the password. The website is ready.
+   The address is also saved in the file **`LINK-WEBSITE.txt`** (see the file list on the left).
+6. Open that address in a new tab. The website is ready (no password by default).
 
 The website can be opened from any device while the codespace is running.
 Keep the address; it **stays the same** every time you start the codespace again.
@@ -34,8 +33,9 @@ Keep the address; it **stays the same** every time you start the codespace again
 ## Next times
 
 1. Open https://github.com/codespaces
-2. Click your existing **ai-video-generator** codespace. Wait 1–2 minutes until it opens.
-3. The website starts automatically. Open the address from `LINK-WEBSITE.txt`.
+2. Click your existing **SystemAI** codespace. Wait 1–2 minutes until it opens.
+3. The website starts automatically and **updates itself** to the newest code on GitHub first.
+   Open the address from `LINK-WEBSITE.txt`.
 
 If the website does not open, type this in the codespace terminal and press Enter:
 ```bash
@@ -44,13 +44,19 @@ bash scripts/codespace-start.sh
 
 ## Updating to the latest version
 
-When there are new code changes on GitHub, type this in the codespace terminal:
+Automatic: every time the codespace starts, it downloads the newest code from GitHub, installs new
+packages and rebuilds the website when needed (1–3 minutes extra), then starts the website.
+
+To update while the codespace is already running, type this in the terminal (it restarts the website,
+so do it when no video is being made):
 ```bash
-git pull
 bash scripts/codespace-start.sh
 ```
-The start script installs new packages and rebuilds the website when the code changed
-(1–3 minutes), then starts the website again.
+If it says it could not update (because files were changed inside the codespace), this takes the
+GitHub version and discards those local changes:
+```bash
+git fetch && git reset --hard @{u} && bash scripts/codespace-start.sh
+```
 
 ## Recommended settings
 
@@ -59,8 +65,10 @@ Open https://github.com/settings/codespaces:
 - **Default retention period:** a codespace that is not opened during this period is **deleted together with
   its videos** (30 days by default). Open the codespace at least once before that period ends.
 
-Your own password (optional): on the same page, **Secrets → New secret**, name `APP_PASSWORD`,
-select the `ai-video-generator` repository. It applies to codespaces created after that.
+**Password (off by default):** anyone with the website address can use it. To require a password, on the same
+page add **Secrets → New secret**, name `APP_PASSWORD`, select the `SystemAI` repository. It applies to
+codespaces created after that. In an existing codespace, set `APP_PASSWORD=...` in `backend/.env` and run
+`bash scripts/codespace-start.sh`.
 
 ## Saving quota
 
@@ -70,8 +78,8 @@ select the `ai-video-generator` repository. It applies to codespaces created aft
 
 ## Notes
 
-- Very large talking-head uploads can fail through Codespaces. Make the video smaller first
-  (for example 1080p, under 500 MB).
+- Large uploads are sent in 5 MB pieces, so big talking-head videos (up to 2 GB) work through Codespaces;
+  they just take a while to upload.
 - Finished videos are deleted automatically 14 days after their last change (`JOB_RETENTION_DAYS` in
   `backend/.env`). The website shows this above the video list.
 - If the codespace is deleted, all videos in it are deleted too.
