@@ -274,13 +274,74 @@ const upload = <T,>(path: string, pw: string, form: FormData, onProgress: (f: nu
     xhr.send(form);
   });
 
+/** Files bigger than this are sent in pieces of this size: some hosts (GitHub Codespaces) reject
+ *  large requests with HTTP 413. The server joins the pieces (backend/app/routes/uploads.py). */
+const PIECE = 5 * 1024 * 1024;
+const STAGED_FIELDS = ["video", "audio"] as const;
+
+async function sendPiece(pw: string, id: string, offset: number, blob: Blob): Promise<number> {
+  for (let attempt = 1; ; attempt++) {
+    let res: Response;
+    try {
+      res = await fetch(`${API_BASE}/api/uploads/${id}?offset=${offset}`, {
+        method: "PUT",
+        credentials: "include",
+        headers: { "X-App-Password": pw, "Content-Type": "application/octet-stream" },
+        body: blob,
+      });
+    } catch {
+      if (attempt < 4) {
+        await new Promise((r) => setTimeout(r, 1500 * attempt));
+        continue;
+      }
+      throw new ApiError("Upload failed: can't reach the server.", 0);
+    }
+    if (res.ok) return ((await res.json()) as { received: number }).received;
+    const body = await res.json().catch(() => ({}) as { detail?: unknown });
+    const detail = typeof body.detail === "string" ? body.detail : "";
+    // The server already has (part of) this piece, e.g. after a retry: continue from what it has.
+    const m = res.status === 409 ? /^received=(\d+)$/.exec(detail) : null;
+    if (m) return Number(m[1]);
+    if (res.status >= 500 && attempt < 4) {
+      await new Promise((r) => setTimeout(r, 1500 * attempt));
+      continue;
+    }
+    throw new ApiError(detail || `Upload failed (${res.status}).`, res.status);
+  }
+}
+
+/** Sends large video/audio files in pieces and replaces them in `form` with `<field>_upload` = id. */
+async function stageLargeFiles(pw: string, form: FormData, onProgress: (f: number) => void): Promise<number> {
+  const big = STAGED_FIELDS.map((field) => [field, form.get(field)] as const).filter(
+    (e): e is readonly [(typeof STAGED_FIELDS)[number], File] => e[1] instanceof File && e[1].size > PIECE,
+  );
+  const total = big.reduce((n, [, f]) => n + f.size, 0);
+  let done = 0;
+  for (const [field, file] of big) {
+    const start = await request<{ id: string }>("/api/uploads", pw, json({ filename: file.name, size: file.size }));
+    let offset = 0;
+    while (offset < file.size) {
+      offset = await sendPiece(pw, start.id, offset, file.slice(offset, Math.min(offset + PIECE, file.size)));
+      onProgress((done + offset) / total);
+    }
+    done += file.size;
+    form.delete(field);
+    form.set(`${field}_upload`, start.id);
+  }
+  return total;
+}
+
 export const api = {
   health: () => request<Health>("/api/health", ""),
   checkPassword: (pw: string) => request<{ ok: boolean }>("/api/auth/check", pw),
 
   listJobs: (pw: string) => request<Job[]>("/api/jobs", pw),
   getJob: (pw: string, id: string) => request<Job>(`/api/jobs/${id}`, pw),
-  createJob: (pw: string, form: FormData, onProgress: (f: number) => void) => upload<Job>("/api/jobs", pw, form, onProgress),
+  createJob: async (pw: string, form: FormData, onProgress: (f: number) => void) => {
+    // Large footage goes first, in pieces (most of the progress bar); the rest of the form follows.
+    const staged = await stageLargeFiles(pw, form, (f) => onProgress(f * 0.9));
+    return upload<Job>("/api/jobs", pw, form, (f) => onProgress(staged ? 0.9 + f * 0.1 : f));
+  },
   retryJob: (pw: string, id: string) => request<Job>(`/api/jobs/${id}/retry`, pw, { method: "POST" }),
   deleteJob: (pw: string, id: string) => request<void>(`/api/jobs/${id}`, pw, { method: "DELETE" }),
   downloadUrl: (id: string, format?: TourFormat) => `${API_BASE}/api/jobs/${id}/download${format ? `?format=${format}` : ""}`,
