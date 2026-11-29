@@ -14,6 +14,7 @@ from pydantic import BaseModel
 from app import auth
 from app.auth import require_password
 from app.config import APP_PASSWORD, MAX_UPLOAD_MB, MAX_VIDEO_MB, MIN_FREE_DISK_MB
+from app.routes.uploads import StagedUpload
 from app.services import broll, jobs, revise, tour
 
 AUDIO_EXTS = {".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac"}
@@ -96,6 +97,8 @@ async def create_job(
     music_volume: float = Form(0.5),
     photo_labels: str = Form(""),
     language: str = Form(""),
+    video_upload: str = Form(""),
+    audio_upload: str = Form(""),
 ):
     """mode=voiceover needs `audio`; mode=talking_head needs `video` (the raw footage), with optional
     listing `photos` for B-roll (+ `photo_labels` = JSON list of short labels, one per photo),
@@ -115,7 +118,12 @@ async def create_job(
         pdf = None
     if pdf is not None and Path(pdf.filename or "").suffix.lower() != ".pdf":
         raise HTTPException(status_code=400, detail="The data file must be a PDF.")
-    main = video if mode == "talking_head" else audio
+    # Large files arrive as a finished chunked upload (see routes/uploads.py) instead of in this request.
+    staged = None
+    staged_id = video_upload if mode == "talking_head" else audio_upload
+    if staged_id:
+        staged = StagedUpload(staged_id)
+    main = staged or (video if mode == "talking_head" else audio)
     if main is None or not main.filename:
         raise HTTPException(status_code=400, detail="Upload the talking-head video." if mode == "talking_head" else "Upload the voice-over.")
     ext = Path(main.filename).suffix.lower()
@@ -159,6 +167,9 @@ async def create_job(
     except HTTPException:
         shutil.rmtree(d, ignore_errors=True)
         raise
+    finally:
+        if staged is not None:
+            staged.discard()
     name = title.strip()[:120] or Path(main.filename).stem
     th_options = None
     if mode == "talking_head":
