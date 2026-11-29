@@ -9,6 +9,7 @@ PAD_BEFORE = 0.12   # keep a little air before a word
 PAD_AFTER = 0.18    # and after it
 MERGE_GAP = 0.40    # shorter pauses stay (natural rhythm)
 MIN_SAVING = 0.6    # don't bother cutting if it saves less than this
+QUIET_MIN_CUT = 0.25  # a pause found in the sound is cut when this much remains after the air
 
 PHRASE_GAP = 0.35   # a pause this long (or a comma / full stop) ends a phrase
 STUTTER_GAP = 0.5   # "the the" said within this time is a stutter
@@ -75,10 +76,57 @@ def find_stumbles(words: list[dict]) -> set[int]:
     return drop
 
 
+WORD_GUARD = 0.3     # the first part of every word is never cut, even when it sounds quiet
+
+
+def _unguarded(quiet: list[tuple[float, float]], words: list[dict]) -> list[tuple[float, float]]:
+    """The quiet stretches minus the start of each word: a softly spoken word is not a pause."""
+    guards = sorted((w["start"], w["start"] + min(WORD_GUARD, w["end"] - w["start"])) for w in words)
+    out = []
+    for qa, qb in quiet:
+        pieces = [(qa, qb)]
+        for ga, gb in guards:
+            if gb <= qa or ga >= qb:
+                continue
+            nxt = []
+            for a, b in pieces:
+                if gb <= a or ga >= b:
+                    nxt.append((a, b))
+                    continue
+                if ga > a:
+                    nxt.append((a, ga))
+                if gb < b:
+                    nxt.append((gb, b))
+            pieces = nxt
+        out.extend(pieces)
+    return out
+
+
+def _subtract(spans: list[list[float]], quiet: list[tuple[float, float]]) -> list[list[float]]:
+    """Cuts the quiet stretches (minus a little air on both sides) out of the spans."""
+    for qa, qb in quiet:
+        a, b = qa + PAD_AFTER, qb - PAD_BEFORE
+        if b - a < QUIET_MIN_CUT:
+            continue
+        out = []
+        for sa, sb in spans:
+            if b <= sa or a >= sb:
+                out.append([sa, sb])
+                continue
+            if a - sa > 0:
+                out.append([sa, a])
+            if sb - b > 0:
+                out.append([b, sb])
+        spans = out
+    return [s for s in spans if s[1] - s[0] >= 0.1]
+
+
 def keep_intervals(words: list[dict], duration: float, removed: list[dict] | None = None,
-                   silences: bool = True) -> list[tuple[float, float]] | None:
+                   silences: bool = True, quiet: list[tuple[float, float]] | None = None
+                   ) -> list[tuple[float, float]] | None:
     """Intervals of the original video to keep, or None when cutting isn't worth it.
-    silences=True also removes pauses; `removed` words (stumbles) are always cut out."""
+    silences=True also removes pauses: the gaps between words, and the `quiet` stretches found in
+    the sound (pauses Whisper hid inside a word's timing); `removed` words (stumbles) are always cut out."""
     removed = sorted(removed or [], key=lambda w: w["start"])
     if not words:
         return None
@@ -98,6 +146,8 @@ def keep_intervals(words: list[dict], duration: float, removed: list[dict] | Non
                 spans[-1][1] = max(spans[-1][1], b)
             else:
                 spans.append([a, b])
+        if quiet:
+            spans = _subtract(spans, _unguarded(quiet, words))
     else:
         # Keep everything except the removed words (and the short pause right after each).
         spans, t = [], 0.0
@@ -115,15 +165,17 @@ def keep_intervals(words: list[dict], duration: float, removed: list[dict] | Non
     return [(round(a, 3), round(b, 3)) for a, b in spans]
 
 
-def cut_plan(words: list[dict], duration: float, silences: bool, stumbles: bool
+def cut_plan(words: list[dict], duration: float, silences: bool, stumbles: bool,
+             quiet: list[tuple[float, float]] | None = None
              ) -> tuple[list[tuple[float, float]] | None, list[dict], int]:
-    """(intervals to keep or None, the words that stay, number of words dropped as stumbles)."""
+    """(intervals to keep or None, the words that stay, number of words dropped as stumbles).
+    quiet = pauses found in the sound (media.find_silences), used when silences=True."""
     drop = find_stumbles(words) if stumbles else set()
     kept = [w for i, w in enumerate(words) if i not in drop]
     removed = [w for i, w in enumerate(words) if i in drop]
     if not silences and not removed:
         return None, words, 0
-    return keep_intervals(kept, duration, removed, silences), kept, len(removed)
+    return keep_intervals(kept, duration, removed, silences, quiet if silences else None), kept, len(removed)
 
 
 def remap_time(t: float, intervals: list[tuple[float, float]]) -> float:

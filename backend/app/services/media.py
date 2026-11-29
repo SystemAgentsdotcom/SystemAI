@@ -135,3 +135,38 @@ def loudness(path: Path) -> float | None:
 def make_thumbnail(video: Path, dst: Path, at_seconds: float = 1.5) -> None:
     _run([_bin("ffmpeg"), "-y", "-hide_banner", "-loglevel", "error", "-ss", f"{at_seconds:.2f}",
           "-i", str(video), "-frames:v", "1", "-vf", "scale=540:-2", "-q:v", "4", str(dst)])
+
+
+def find_silences(wav_16k: Path, min_length: float = 0.35) -> list[tuple[float, float]]:
+    """Quiet stretches of a 16 kHz mono WAV, as (start, end) seconds, at least `min_length` long.
+
+    Whisper often stretches a word's timing over the pause after it, so pauses are also found in the
+    sound itself. The threshold adapts to the recording: between its noise floor and its speech level,
+    so room noise, wind or a quiet voice don't need a fixed dB setting."""
+    import wave
+
+    import numpy as np
+
+    with wave.open(str(wav_16k), "rb") as w:
+        rate = w.getframerate()
+        samples = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float32) / 32768.0
+    hop = int(rate * 0.02)  # 20 ms frames
+    n = len(samples) // hop
+    if n < 10:
+        return []
+    frames = samples[: n * hop].reshape(n, hop)
+    db = 20 * np.log10(np.sqrt((frames ** 2).mean(axis=1)) + 1e-9)
+    floor, speech = np.percentile(db, 10), np.percentile(db, 90)
+    if speech - floor < 10:  # no clear difference between talking and silence: don't guess
+        return []
+    quiet = db < floor + max(6.0, 0.3 * (speech - floor))
+    out: list[tuple[float, float]] = []
+    start = None
+    for i, q in enumerate(np.append(quiet, False)):
+        if q and start is None:
+            start = i
+        elif not q and start is not None:
+            if (i - start) * 0.02 >= min_length:
+                out.append((round(start * 0.02, 3), round(i * 0.02, 3)))
+            start = None
+    return out

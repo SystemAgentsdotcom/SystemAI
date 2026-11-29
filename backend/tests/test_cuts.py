@@ -52,3 +52,40 @@ def test_pause_removal_does_not_bridge_a_removed_word():
 def test_nothing_to_do():
     w = _words("Rumah ini bagus")
     assert cuts.cut_plan(w, 0.9, silences=False, stumbles=True) == (None, w, 0)
+
+
+# --- pauses found in the sound (Whisper often stretches a word over the pause after it) ---
+
+def _absorbed_words():
+    # "one two three" then a 2 s pause hidden inside "three", then "four five"
+    return [
+        {"text": "one", "start": 0.0, "end": 0.4},
+        {"text": "two", "start": 0.5, "end": 0.9},
+        {"text": "three.", "start": 1.0, "end": 3.45},   # really ends at 1.4
+        {"text": "four", "start": 3.5, "end": 3.9},
+        {"text": "five", "start": 4.0, "end": 4.4},
+    ]
+
+
+def test_hidden_pause_is_cut_with_sound():
+    words = _absorbed_words()
+    without, _, _ = cuts.cut_plan(words, 4.6, True, False)
+    assert without is None  # word timings alone see no pause
+    keep, _, _ = cuts.cut_plan(words, 4.6, True, False, [(1.4, 3.5)])
+    kept = sum(b - a for a, b in keep)
+    assert 4.6 - kept > 1.5
+    assert any(a <= 1.0 and b >= 1.3 for a, b in keep)   # "three" itself stays
+    assert any(a <= 3.5 < b for a, b in keep)            # "four" stays
+
+
+def test_quiet_word_start_is_never_cut():
+    words = _absorbed_words()
+    # the sound analysis wrongly calls the soft word "four" quiet too
+    keep, _, _ = cuts.cut_plan(words, 4.6, True, False, [(1.4, 3.8)])
+    assert any(a <= 3.5 and b >= 3.8 for a, b in keep)
+
+
+def test_sound_pauses_ignored_when_pause_removal_is_off():
+    words = _absorbed_words()
+    keep, _, _ = cuts.cut_plan(words, 4.6, False, False, [(1.4, 3.5)])
+    assert keep is None

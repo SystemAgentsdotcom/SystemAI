@@ -333,14 +333,16 @@ def _process_talking_head(job_id: str) -> None:
     media.speech_wav(src, speech)
 
     step("transcribe")
-    words, language = transcribe(speech, info["duration"], lambda f: step("transcribe", f), job.get("speech_language"))
+    words, language = transcribe(speech, info["duration"], lambda f: step("transcribe", f), job.get("speech_language"),
+                                 verbatim=opts.get("remove_stumbles", False))
+    quiet = media.find_silences(speech) if job.get("cut_silences", True) else None
     speech.unlink(missing_ok=True)
     _update(job_id, language=language)
 
     step("video")
     found = face.detect(src, info["width"], info["height"], info["duration"])
     keep, words, dropped = cuts.cut_plan(words, info["duration"], job.get("cut_silences", True),
-                                         opts.get("remove_stumbles", False))
+                                         opts.get("remove_stumbles", False), quiet)
     media.make_proxy(src, d / "proxy.mp4", keep, lambda f: step("video", f),
                      crop_x=face.crop_x(found, info["width"], info["height"]), clean_voice=opts.get("clean_audio", False))
     if keep:
