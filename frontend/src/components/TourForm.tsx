@@ -2,15 +2,16 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  api, LOOK_NAMES, MOVE_NAMES, trackName, TRANSITION_NAMES,
-  type Job, type TourFormat, type TourLook, type TourMove, type TourOptions, type TourSettings, type TourShot, type TourTransition,
+  api, LOOK_NAMES, MOVE_NAMES, STYLE_NAMES, STYLE_SHOT, trackName, TRANSITION_NAMES, withStyle,
+  type Job, type TourFormat, type TourLook, type TourMove, type TourOptions, type TourSettings, type TourShot, type TourStyle, type TourTransition,
 } from "@/lib/api";
 import { DropZone } from "./CreateForm";
 
 const MAX_MB = 50;
-const DURATIONS = [2, 2.5, 3, 3.5, 4, 4.5, 5, 6, 7, 8];
+const DURATIONS = [1.5, 1.8, 2, 2.5, 3, 3.5, 4, 4.5, 5, 6, 7, 8];
 const STRENGTHS = [{ v: 0.6, label: "Subtle" }, { v: 1, label: "Normal" }, { v: 1.3, label: "Strong" }];
 const FALLBACK_SETTINGS: TourSettings = {
+  style: "classic",
   formats: ["vertical"],
   transition: "crossfade",
   transition_seconds: 0.6,
@@ -111,10 +112,12 @@ export function useDragOrder(onReorder: (from: number, to: number) => void) {
 // ---------- settings shared by the create form and the editor ----------
 
 export function TourSettingsPanel({
-  settings, onChange, tracks, musicFile, onMusicFile, hasMusicUpload, length,
+  settings, onChange, onStyle, tracks, musicFile, onMusicFile, hasMusicUpload, length,
 }: {
   settings: TourSettings;
   onChange: (s: TourSettings) => void;
+  /** Called after the style changes, so the photo list can take the style's lengths. */
+  onStyle?: (style: TourStyle) => void;
   tracks: string[];
   musicFile?: File | null;
   onMusicFile?: (f: File | null) => void;
@@ -132,6 +135,28 @@ export function TourSettingsPanel({
 
   return (
     <div className="space-y-4">
+      <div>
+        <p className={label}>Style</p>
+        <div className="mt-1.5 grid grid-cols-2 gap-2">
+          {(Object.keys(STYLE_NAMES) as TourStyle[]).map((st) => (
+            <button
+              key={st}
+              type="button"
+              onClick={() => {
+                if (st === settings.style) return;
+                onChange(withStyle(settings, st));
+                onStyle?.(st);
+              }}
+              aria-pressed={settings.style === st}
+              className={`rounded-xl border p-2.5 text-left transition ${settings.style === st ? "border-accent bg-accent/10 ring-1 ring-accent" : "border-line hover:border-muted"}`}
+            >
+              <span className="block text-sm font-medium">{STYLE_NAMES[st].name}</span>
+              <span className="block text-[11px] leading-tight text-muted">{STYLE_NAMES[st].desc}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
       <div>
         <p className={label}>Format</p>
         <div className="mt-1.5 grid grid-cols-2 gap-2">
@@ -287,7 +312,7 @@ export default function TourForm({ password, onCreated }: { password: string; on
     const added = list.slice(0, Math.max(0, room)).map((file) => {
       const url = URL.createObjectURL(file);
       urls.current.push(url);
-      return { id: `${file.name}-${file.size}-${Math.random()}`, file, url, move: "auto" as const, duration: 3.5, intensity: 1 };
+      return { id: `${file.name}-${file.size}-${Math.random()}`, file, url, move: "auto" as const, ...STYLE_SHOT[settings.style] };
     });
     setItems((prev) => [...prev, ...added]);
   };
@@ -326,7 +351,7 @@ export default function TourForm({ password, onCreated }: { password: string; on
     <form onSubmit={submit}>
       <p className="mt-3 text-sm text-muted">
         Upload listing photos. AI measures the depth in each photo and films it with its own camera move (push in, orbit,
-        crane…), then adds transitions, a colour look and music.
+        crane…), then adds transitions, a colour look and music. Pick “Social reel” for a fast Reels/TikTok-style cut.
       </p>
 
       <label className={`mt-5 block ${label}`} htmlFor="tour-title">Project name</label>
@@ -392,7 +417,7 @@ export default function TourForm({ password, onCreated }: { password: string; on
       )}
 
       <div className="mt-5">
-        <TourSettingsPanel settings={settings} onChange={setSettings} tracks={options?.music ?? []} musicFile={musicFile} onMusicFile={setMusicFile} length={length} />
+        <TourSettingsPanel settings={settings} onChange={setSettings} onStyle={(st) => setItems((list) => list.map((x) => ({ ...x, ...STYLE_SHOT[st] })))} tracks={options?.music ?? []} musicFile={musicFile} onMusicFile={setMusicFile} length={length} />
       </div>
 
       {error && <p className="mt-4 rounded-lg bg-danger/10 px-3 py-2 text-sm text-danger">{error}</p>}

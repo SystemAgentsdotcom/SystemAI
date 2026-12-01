@@ -62,6 +62,9 @@ const shortChrome = () => {
  */
 const concurrency = () => {
   const cores = typeof os.availableParallelism === "function" ? os.availableParallelism() : os.cpus().length;
+  // Property tours: one frame at a time. With software GL, frames drawn in parallel tabs sometimes came out
+  // broken (the picture repeated in bands), and the GL is multi-threaded anyway, so it is not slower.
+  if (inputProps.composition === "PropertyTour") return Math.max(1, Math.min(cores, Number(process.env.REMOTION_TOUR_CONCURRENCY) || 1));
   const wanted = Number(process.env.REMOTION_CONCURRENCY) || Math.max(1, cores - 1);
   return Math.max(1, Math.min(cores, Math.round(wanted)));
 };

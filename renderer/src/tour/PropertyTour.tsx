@@ -1,7 +1,7 @@
 import React from "react";
 import { AbsoluteFill, Audio, Easing, interpolate, Sequence, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
 import { THEMES } from "../themes";
-import { cameraAt } from "./camera";
+import { cameraAt, reelTime } from "./camera";
 import { DepthPhoto } from "./DepthPhoto";
 import type { TourProps, TourShot, TourTransition } from "./types";
 
@@ -23,7 +23,14 @@ const Shot: React.FC<{ shot: TourShot; index: number; count: number; props: Tour
   const { width, height } = useVideoConfig();
   const T = Math.max(1, props.transitionFrames);
   const dur = shot.durationInFrames;
-  const camera = cameraAt(shot.move, frame / Math.max(1, dur - 1), shot.width / shot.height, width / height, shot.intensity, !!shot.depthSrc);
+  const reel = props.style === "reel";
+  const at = (f: number) => {
+    const t = f / Math.max(1, dur - 1);
+    return cameraAt(shot.move, reel ? reelTime(t) : t, shot.width / shot.height, width / height, shot.intensity, !!shot.depthSrc);
+  };
+  const camera = at(frame);
+  // Motion blur (reel only): the shutter is open for the second half of each frame.
+  const previous = reel ? at(frame - 0.5) : undefined;
 
   const enter = index > 0 ? interpolate(frame, [0, T], [0, 1], { ...CLAMP, easing: SMOOTH }) : 1;
   const exit = index < count - 1 ? interpolate(frame, [dur - T, dur], [0, 1], { ...CLAMP, easing: SMOOTH }) : 0;
@@ -59,7 +66,7 @@ const Shot: React.FC<{ shot: TourShot; index: number; count: number; props: Tour
 
   return (
     <AbsoluteFill style={{ opacity, transform: transform || undefined, filter: filter || undefined }}>
-      <DepthPhoto src={shot.src} depthSrc={shot.depthSrc} camera={camera} look={props.look} grain={props.grain} />
+      <DepthPhoto src={shot.src} depthSrc={shot.depthSrc} camera={camera} previous={previous} look={props.look} grain={props.grain} />
     </AbsoluteFill>
   );
 };

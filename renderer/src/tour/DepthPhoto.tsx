@@ -26,10 +26,19 @@ uniform sampler2D uDepth;
 uniform float uHasDepth;
 uniform float uImgAspect;
 uniform float uFrameAspect;
+// Camera now (index 0) and one frame earlier (index 1): zoom, centre, parallax, dolly, roll.
 uniform float uZoom;
 uniform vec2 uCenter;
 uniform vec2 uPar;
 uniform float uDolly;
+uniform float uRoll;
+uniform float uZoom1;
+uniform vec2 uCenter1;
+uniform vec2 uPar1;
+uniform float uDolly1;
+uniform float uRoll1;
+// Motion blur: number of camera positions averaged between the two (1 = off).
+uniform float uSamples;
 uniform vec2 uRes;
 uniform float uSeed;
 uniform float uContrast;
@@ -41,17 +50,34 @@ uniform float uGrain;
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 
-void main() {
+vec3 look(float zoom, vec2 center, vec2 par, float dolly, float roll) {
   vec2 vis = uImgAspect > uFrameAspect ? vec2(uFrameAspect / uImgAspect, 1.0) : vec2(1.0, uImgAspect / uFrameAspect);
-  vec2 rel = (vUv - 0.5) * vis;
+  // Roll the view around the frame centre (in square pixels, so the picture is not skewed).
+  vec2 p = (vUv - 0.5) * vec2(uFrameAspect, 1.0);
+  float cr = cos(roll);
+  float sr = sin(roll);
+  p = vec2(cr * p.x - sr * p.y, sr * p.x + cr * p.y);
+  vec2 rel = p / vec2(uFrameAspect, 1.0) * vis;
   float d = 0.5;
-  vec2 src = uCenter + rel / uZoom;
+  vec2 src = center + rel / zoom;
   for (int i = 0; i < 6; i++) {
-    float z = uZoom * (1.0 + uDolly * (d - 0.5));
-    src = uCenter + rel / z + uPar * (d - 0.5);
+    float z = zoom * (1.0 + dolly * (d - 0.5));
+    src = center + rel / z + par * (d - 0.5);
     d = mix(0.5, texture2D(uDepth, clamp(src, 0.0, 1.0)).r, uHasDepth);
   }
-  vec3 c = texture2D(uImage, clamp(src, 0.0005, 0.9995)).rgb;
+  return texture2D(uImage, clamp(src, 0.0005, 0.9995)).rgb;
+}
+
+void main() {
+  vec3 c = vec3(0.0);
+  float n = 0.0;
+  for (int i = 0; i < 8; i++) {
+    if (float(i) >= uSamples) break;
+    float k = uSamples > 1.0 ? float(i) / (uSamples - 1.0) : 0.0;
+    c += look(mix(uZoom, uZoom1, k), mix(uCenter, uCenter1, k), mix(uPar, uPar1, k), mix(uDolly, uDolly1, k), mix(uRoll, uRoll1, k));
+    n += 1.0;
+  }
+  c /= n;
 
   c = c * (1.0 - uLift) + uLift;
   c = (c - 0.5) * uContrast + 0.5;
@@ -81,6 +107,19 @@ const loadImage = (src: string) =>
     img.onerror = () => reject(new Error(`Could not load ${src.split("?")[0]}`));
     img.src = src;
   });
+
+/**
+ * How many camera positions to average for motion blur: about one per 6 px the picture moves while the
+ * shutter is open, none while the camera is slow.
+ */
+const blurSamples = (a: Camera, b: Camera, width: number, height: number) => {
+  const size = Math.max(width, height);
+  const travel = Math.hypot(a.cx - b.cx, a.cy - b.cy) * size * a.zoom
+    + Math.abs(Math.log(a.zoom / b.zoom)) * size * 0.5
+    + Math.abs(a.roll - b.roll) * size * 0.5
+    + Math.hypot(a.px - b.px, a.py - b.py) * size * 0.5;
+  return travel < 4 ? 1 : Math.min(8, Math.ceil(travel / 6) + 1);
+};
 
 type GLState = { gl: WebGLRenderingContext; uni: Record<string, WebGLUniformLocation | null> };
 
@@ -134,7 +173,8 @@ const setup = (canvas: HTMLCanvasElement, image: HTMLImageElement, depth: HTMLIm
   texture(0, image, true);
   texture(1, depth, false);
 
-  const names = ["uImage", "uDepth", "uHasDepth", "uImgAspect", "uFrameAspect", "uZoom", "uCenter", "uPar", "uDolly", "uRes", "uSeed",
+  const names = ["uImage", "uDepth", "uHasDepth", "uImgAspect", "uFrameAspect", "uZoom", "uCenter", "uPar", "uDolly", "uRoll",
+    "uZoom1", "uCenter1", "uPar1", "uDolly1", "uRoll1", "uSamples", "uRes", "uSeed",
     "uContrast", "uSaturation", "uTint", "uLift", "uVignette", "uGrain"];
   const uni = Object.fromEntries(names.map((n) => [n, gl.getUniformLocation(prog, n)]));
   gl.uniform1i(uni.uImage, 0);
@@ -148,12 +188,15 @@ export const DepthPhoto: React.FC<{
   src: string;
   depthSrc: string | null;
   camera: Camera;
+  /** The camera when the shutter opened (half a frame earlier); when the camera moves fast, the frame gets motion blur. */
+  previous?: Camera;
   look: TourLook;
   grain: boolean;
-}> = ({ src, depthSrc, camera, look, grain }) => {
+}> = ({ src, depthSrc, camera, previous, look, grain }) => {
   const frame = useCurrentFrame();
   const { width, height } = useVideoConfig();
   const canvas = useRef<HTMLCanvasElement>(null);
+  const view = useRef<HTMLCanvasElement>(null);
   const [state, setState] = useState<GLState | null>(null);
   const [handle] = useState(() => delayRender(`Loading photo ${src.split("?")[0].split("/").pop()}`));
 
@@ -181,6 +224,14 @@ export const DepthPhoto: React.FC<{
     gl.uniform2f(uni.uCenter, camera.cx, camera.cy);
     gl.uniform2f(uni.uPar, camera.px, camera.py);
     gl.uniform1f(uni.uDolly, camera.dolly);
+    gl.uniform1f(uni.uRoll, camera.roll);
+    const prev = previous ?? camera;
+    gl.uniform1f(uni.uZoom1, prev.zoom);
+    gl.uniform2f(uni.uCenter1, prev.cx, prev.cy);
+    gl.uniform2f(uni.uPar1, prev.px, prev.py);
+    gl.uniform1f(uni.uDolly1, prev.dolly);
+    gl.uniform1f(uni.uRoll1, prev.roll);
+    gl.uniform1f(uni.uSamples, blurSamples(camera, prev, width, height));
     gl.uniform2f(uni.uRes, width, height);
     gl.uniform1f(uni.uSeed, (frame % 97) * 1.37);
     gl.uniform1f(uni.uContrast, g.contrast);
@@ -190,7 +241,20 @@ export const DepthPhoto: React.FC<{
     gl.uniform1f(uni.uVignette, g.vignette);
     gl.uniform1f(uni.uGrain, grain ? 0.045 : 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-  }, [state, camera, look, grain, frame, width, height]);
+    // Show the frame through a plain 2D canvas. With software GL (swangle) the renderer's screenshot of a
+    // WebGL canvas sometimes caught a broken buffer: a frame with the picture repeated in bands.
+    const out = view.current?.getContext("2d");
+    if (out) {
+      out.clearRect(0, 0, width, height);
+      out.drawImage(gl.canvas as HTMLCanvasElement, 0, 0);
+    }
+  }, [state, camera, previous, look, grain, frame, width, height]);
 
-  return <canvas ref={canvas} width={width} height={height} style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }} />;
+  return (
+    <>
+      {/* WebGL draws off screen; the visible canvas gets a copy of each finished frame. */}
+      <canvas ref={canvas} width={width} height={height} style={{ display: "none" }} />
+      <canvas ref={view} width={width} height={height} style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }} />
+    </>
+  );
 };

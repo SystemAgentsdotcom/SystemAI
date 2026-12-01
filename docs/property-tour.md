@@ -8,10 +8,13 @@ The third mode of the website: **listing photos → cinematic tour video**, free
 2. Upload photos (JPG, PNG or WEBP, up to 40). Landscape photos give the best results.
 3. Set the **order** (drag, or the ↑↓ arrows), **camera move**, **duration** and **move strength** of each photo.
    "Auto" picks a different move for every photo.
-4. Pick the **format**: Vertical 9:16, Horizontal 16:9, or both (two MP4 files from one tour).
-5. Pick the **look** (Natural, Warm, Cinematic, Bright), **transition**, **music**, and optional text
+4. Pick the **style**: **Cinematic** (slow, smooth moves, 3.5 s per photo) or **Social reel** (a fast
+   Reels/TikTok-style cut: 1.8 s per photo, hard cuts, speed ramps, motion blur, banking "spin" moves).
+   Switching style also sets the photo lengths, transition and look; all can still be changed.
+5. Pick the **format**: Vertical 9:16, Horizontal 16:9, or both (two MP4 files from one tour).
+6. Pick the **look** (Natural, Warm, Cinematic, Bright), **transition**, **music**, and optional text
    (title on the first photo, caption, closing card).
-6. Click **Create property tour**. A 15-second video takes about 2 minutes per format on 4 cores.
+7. Click **Create property tour**. A 15-second video takes about 2 minutes per format on 4 cores.
 
 Once it is done, open the video: order, moves, durations, look, music and formats can be changed and
 rendered as a new version. Earlier versions can still be used again.
@@ -22,7 +25,8 @@ rendered as a new version. Earlier versions can still be used again.
 |---|---|---|
 | Photos | Rotated according to EXIF, scaled down to max. 2560 px | `backend/app/services/tour.py` |
 | AI depth | The **MiDaS v2.1 small** model estimates which parts of the photo are near and far (about 0.2–0.6 s per photo on the CPU) | `backend/app/services/depth.py` |
-| Camera moves | Push in, pull out, pan, tilt, orbit, crane up, diagonal glide. Auto adapts to the photo's shape and avoids the same move twice in a row | `tour.py` (`auto_move`) |
+| Camera moves | Push in, pull out, pan, tilt, orbit, crane up, diagonal glide, fly in, spin in / out (camera roll). Auto adapts to the photo's shape and style and avoids the same move twice in a row | `tour.py` (`auto_move`), `renderer/src/tour/camera.ts` |
+| Social reel | Each shot bursts in fast and settles (speed ramp, `reelTime`); fast frames get real motion blur (several camera positions averaged in the shader) | `camera.ts`, `DepthPhoto.tsx` |
 | Render | WebGL: every pixel is shifted according to its depth (2.5D parallax + dolly), plus colour grade, vignette and film grain | `renderer/src/tour/` |
 | Transitions | Crossfade, whip pan (with motion blur), dip to black, zoom through, cut | `PropertyTour.tsx` |
 | Music | 3 built-in tracks made for this project (free for commercial use), or upload your own. Automatic fade in/out | `scripts/make_music.py` |

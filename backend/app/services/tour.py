@@ -14,7 +14,9 @@ from pathlib import Path
 from app.config import RENDERER_DIR, VIDEO_FPS
 
 MOVES = ["push_in", "pull_out", "pan_left", "pan_right", "tilt_up", "tilt_down",
-         "orbit_left", "orbit_right", "crane_up", "dolly_diagonal"]
+         "orbit_left", "orbit_right", "crane_up", "dolly_diagonal", "fly_in", "spin_in", "spin_out"]
+# classic: smooth cinematic tour; reel: fast social-media cut (speed ramps, motion blur, bolder moves).
+STYLES = ["classic", "reel"]
 TRANSITIONS = ["crossfade", "whip", "dip_black", "zoom", "cut"]
 LOOKS = ["natural", "warm", "cinematic", "bright"]
 FORMATS = {"vertical": (1080, 1920), "horizontal": (1920, 1080)}
@@ -23,6 +25,7 @@ MAX_PHOTOS = 40
 MAX_SIDE = 2560
 
 DEFAULT_SETTINGS = {
+    "style": "classic",
     "formats": ["vertical"],
     "transition": "crossfade",
     "transition_seconds": 0.6,
@@ -62,6 +65,7 @@ def clean_settings(raw: dict | None, has_music_upload: bool = False) -> dict:
     s = dict(DEFAULT_SETTINGS)
     formats = [f for f in (raw.get("formats") or []) if f in FORMATS]
     s["formats"] = list(dict.fromkeys(formats)) or ["vertical"]
+    s["style"] = raw.get("style") if raw.get("style") in STYLES else s["style"]
     s["transition"] = raw.get("transition") if raw.get("transition") in TRANSITIONS else s["transition"]
     s["transition_seconds"] = _num(raw.get("transition_seconds"), 0.6, 0.2, 1.5)
     s["look"] = raw.get("look") if raw.get("look") in LOOKS else s["look"]
@@ -129,35 +133,40 @@ def prepare_photo(src: Path, dst: Path) -> tuple[int, int]:
 
 # Order of moves for photos that fit the frame well; neighbours never get the same move.
 _CYCLE = ["orbit_right", "dolly_diagonal", "push_in", "orbit_left", "crane_up", "pan_right", "pull_out", "tilt_up"]
+# Social reel: mostly forward energy (flying into each room), with banking spins and sweeps between.
+_REEL_CYCLE = ["fly_in", "spin_in", "orbit_right", "crane_up", "fly_in", "spin_out", "orbit_left", "dolly_diagonal"]
 
 
-def auto_move(index: int, count: int, photo_aspect: float, frame_aspect: float, recent: list[str]) -> str:
+def auto_move(index: int, count: int, photo_aspect: float, frame_aspect: float, recent: list[str],
+              style: str = "classic") -> str:
     """A camera move that suits the photo's shape and position in the tour, avoiding recent moves."""
     ratio = photo_aspect / frame_aspect
+    reel = style == "reel"
+    cycle = _REEL_CYCLE if reel else _CYCLE
     if index == 0:
-        options = ["push_in"]  # establishing shot: walk toward the house / into the room
+        options = ["fly_in"] if reel else ["push_in"]  # establishing shot: toward the house / into the room
     elif index == count - 1 and count > 2:
-        options = ["pull_out"]  # closing shot: reveal and leave
+        options = ["spin_out"] if reel else ["pull_out"]  # closing shot: reveal and leave
     elif ratio > 1.3:
-        options = ["pan_right", "pan_left", "orbit_right"]  # much wider than the frame: travel across it
+        options = ["orbit_right", "pan_right", "orbit_left"] if reel else ["pan_right", "pan_left", "orbit_right"]  # much wider than the frame: travel across it
     elif ratio < 0.75:
-        options = ["tilt_up", "crane_up", "tilt_down"]  # much taller: travel along it
+        options = ["crane_up", "tilt_up", "tilt_down"] if reel else ["tilt_up", "crane_up", "tilt_down"]  # much taller: travel along it
     else:
-        options = _CYCLE[index % len(_CYCLE):] + _CYCLE[:index % len(_CYCLE)]
+        options = cycle[index % len(cycle):] + cycle[:index % len(cycle)]
     previous = recent[-1] if recent else None
-    for avoid in (recent[-4:], recent[-1:]):
+    for avoid in (recent[-2:] if reel else recent[-4:], recent[-1:]):
         for move in options:
             if move not in avoid:
                 return move
-    return next(m for m in _CYCLE if m != previous)
+    return next(m for m in cycle if m != previous)
 
 
-def resolve_moves(shots: list[dict], photos: list[dict], frame_aspect: float) -> list[dict]:
+def resolve_moves(shots: list[dict], photos: list[dict], frame_aspect: float, style: str = "classic") -> list[dict]:
     """Replaces "auto" with a concrete move for this frame shape (vertical and horizontal can differ)."""
     out, recent = [], []
     for i, shot in enumerate(shots):
         p = photos[shot["photo"]]
-        move = shot["move"] if shot["move"] in MOVES else auto_move(i, len(shots), p["width"] / p["height"], frame_aspect, recent)
+        move = shot["move"] if shot["move"] in MOVES else auto_move(i, len(shots), p["width"] / p["height"], frame_aspect, recent, style)
         out.append({**shot, "move": move})
         recent.append(move)
     return out
@@ -187,7 +196,7 @@ def timeline(shots: list[dict], settings: dict, fps: int = VIDEO_FPS) -> tuple[l
 def build_props(shots: list[dict], photos: list[dict], settings: dict, fmt: str, url) -> dict:
     """url(name) gives the renderer's address of a job file."""
     width, height = FORMATS[fmt]
-    resolved = resolve_moves(shots, photos, width / height)
+    resolved = resolve_moves(shots, photos, width / height, settings.get("style", "classic"))
     spans, total, trans = timeline(resolved, settings)
     out_shots = []
     for shot, (start, dur) in zip(resolved, spans):
@@ -214,6 +223,7 @@ def build_props(shots: list[dict], photos: list[dict], settings: dict, fmt: str,
         "height": height,
         "durationInFrames": total,
         "shots": out_shots,
+        "style": settings.get("style", "classic"),
         "transition": settings["transition"],
         "transitionFrames": trans,
         "look": settings["look"],
