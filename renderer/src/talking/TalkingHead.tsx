@@ -7,8 +7,8 @@ import { SceneSwitch } from "../motion/Scenes";
 import { CLAMP, decimalsOf, EASE, formatValue } from "../motion/util";
 import { getTheme, type Theme } from "../themes";
 import { BrollShot, MusicBed } from "./Broll";
-import { KineticCaptions } from "./Captions";
-import type { Layout, THProps, THScene } from "./types";
+import { findHeroes, heroActive, HeroWords, KineticCaptions, StackTitle, WordCaptions } from "./Captions";
+import type { CaptionStyle, Layout, THProps, THScene } from "./types";
 
 /*
  * Talking-head edit: the speaker's footage is always the base layer. Each scene (beat) picks a layout:
@@ -27,7 +27,9 @@ const SWITCH = 10; // frames to ease between layouts
 
 type Camera = { winTop: number; winH: number; vidY: number; scale: number; videoOpacity: number };
 
-const cameraFor = (layout: Layout, index: number, faceY: number): Camera => {
+const cameraFor = (layout: Layout, index: number, faceY: number, style: CaptionStyle = "phrase"): Camera => {
+  // "word" style shows punchy lines as a title beside the speaker, so the speaker stays on screen.
+  if (layout === "cutaway" && style === "word") layout = "speaker";
   if (layout === "split") return { winTop: H / 2, winH: H / 2, vidY: -(faceY - 0.25) * H, scale: 1, videoOpacity: 1 };
   if (layout === "cutaway") return { winTop: 0, winH: H, vidY: 0, scale: 1.08, videoOpacity: 0 };
   // The photo covers the speaker; keep the footage still underneath so it fades back cleanly.
@@ -48,12 +50,12 @@ const useSceneIndex = (scenes: THScene[]) => {
 
 // ---------- speaker ----------
 
-const Speaker: React.FC<{ scenes: THScene[]; videoSrc: string | null; faceY: number }> = ({ scenes, videoSrc, faceY }) => {
+const Speaker: React.FC<{ scenes: THScene[]; videoSrc: string | null; faceY: number; style: CaptionStyle }> = ({ scenes, videoSrc, faceY, style }) => {
   const frame = useCurrentFrame();
   const idx = useSceneIndex(scenes);
   const scene = scenes[idx];
-  const cur = cameraFor(scene.layout, idx, faceY);
-  const prev = idx > 0 ? cameraFor(scenes[idx - 1].layout, idx - 1, faceY) : cur;
+  const cur = cameraFor(scene.layout, idx, faceY, style);
+  const prev = idx > 0 ? cameraFor(scenes[idx - 1].layout, idx - 1, faceY, style) : cur;
   const t = interpolate(frame - scene.startFrame, [0, SWITCH], [0, 1], { ...CLAMP, easing: EASE });
   const cam: Camera = {
     winTop: mix(prev.winTop, cur.winTop, t),
@@ -214,7 +216,7 @@ const captionYFor = (layout: Layout, faceY: number) => {
   return Math.max(layout === "speaker_icon" ? H * 0.6 : H * 0.62, below);
 };
 
-export const TalkingHead: React.FC<THProps> = ({ template, locale, videoSrc, faceY, showCaptions, scenes, words, durationInFrames, photos = [], music }) => {
+export const TalkingHead: React.FC<THProps> = ({ template, locale, videoSrc, faceY, showCaptions, captionStyle = "phrase", scenes, words, durationInFrames, photos = [], music }) => {
   const theme = getTheme(template);
   const frame = useCurrentFrame();
   const idx = useSceneIndex(scenes);
@@ -226,13 +228,18 @@ export const TalkingHead: React.FC<THProps> = ({ template, locale, videoSrc, fac
     return set;
   }, [scenes]);
 
-  const captionY = captionYFor(layout, faceY);
+  const wordStyle = captionStyle === "word";
+  const heroes = useMemo(() => (wordStyle ? findHeroes(words, durationInFrames) : []), [wordStyle, words, durationInFrames]);
+  // One-word captions sit on the chest, a little closer to the face than phrases.
+  const captionY = wordStyle && layout !== "split" && layout !== "broll" && faceY <= 0.5
+    ? Math.min(H * 0.8, Math.max(H * 0.5, (faceY + 0.27) * H))
+    : captionYFor(layout, faceY);
   // Icon chips and stickers sit under the captions, or above the face when the face is low.
   const accentTop = faceY > 0.5 ? H * 0.32 : Math.max(H * 0.67, captionY + 110);
 
   return (
     <AbsoluteFill style={{ backgroundColor: "#000", fontFamily: theme.bodyFont }}>
-      <Speaker scenes={scenes} videoSrc={videoSrc} faceY={faceY} />
+      <Speaker scenes={scenes} videoSrc={videoSrc} faceY={faceY} style={captionStyle} />
 
       {scenes.map((scene, i) => {
         const next = scenes[i + 1];
@@ -240,6 +247,9 @@ export const TalkingHead: React.FC<THProps> = ({ template, locale, videoSrc, fac
         const name = `${i + 1}. ${scene.layout}${scene.layout === "split" ? " " + scene.type : ""}`;
         if (scene.layout === "split") {
           return <Sequence key={i} from={scene.startFrame} durationInFrames={len} name={name}><SplitPanel scene={scene} theme={theme} locale={locale} /></Sequence>;
+        }
+        if (scene.layout === "cutaway" && wordStyle) {
+          return <Sequence key={i} from={scene.startFrame} durationInFrames={scene.durationInFrames} name={`${name} (title)`}><StackTitle startFrame={scene.startFrame} durationInFrames={scene.durationInFrames} words={words} emphasisWords={emphasisWords} faceY={faceY} /></Sequence>;
         }
         if (scene.layout === "cutaway") {
           return <Sequence key={i} from={scene.startFrame} durationInFrames={len} name={name}><Cutaway scene={scene} theme={theme} words={words} emphasisWords={emphasisWords} /></Sequence>;
@@ -262,7 +272,9 @@ export const TalkingHead: React.FC<THProps> = ({ template, locale, videoSrc, fac
 
       {music && <MusicBed music={music} words={words} durationInFrames={durationInFrames} />}
 
-      {showCaptions && <KineticCaptions words={words} theme={theme} emphasisWords={emphasisWords} y={captionY} hidden={layout === "cutaway"} />}
+      {showCaptions && !wordStyle && <KineticCaptions words={words} theme={theme} emphasisWords={emphasisWords} y={captionY} hidden={layout === "cutaway"} />}
+      {showCaptions && wordStyle && <WordCaptions words={words} y={captionY} hidden={layout === "cutaway" || heroActive(heroes, frame)} />}
+      {showCaptions && wordStyle && <HeroWords heroes={heroes} y={captionY} />}
 
       <div style={{ position: "absolute", top: 0, left: 0, height: 5, width: `${(frame / Math.max(1, durationInFrames)) * 100}%`, background: theme.accent, opacity: 0.85 }} />
     </AbsoluteFill>

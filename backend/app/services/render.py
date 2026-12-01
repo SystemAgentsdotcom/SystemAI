@@ -92,7 +92,7 @@ def build_props(job_id: str, beats: list[dict], scenes: list[dict], words: list[
 def build_th_props(job_id: str, beats: list[dict], scenes: list[dict], words: list[dict],
                    duration: float, language: str | None, show_captions: bool,
                    face_y: float = 0.36, photos: list[dict] | None = None,
-                   music: dict | None = None) -> dict:
+                   music: dict | None = None, caption_style: str = "phrase") -> dict:
     """Props for the TalkingHead composition: same scenes/words as the voice-over mode plus the
     speaker footage (the prepared working copy) and a layout per scene."""
     props = build_props(job_id, beats, scenes, words, duration, language, show_captions)
@@ -108,6 +108,7 @@ def build_th_props(job_id: str, beats: list[dict], scenes: list[dict], words: li
         "faceY": face_y,
         "photos": photos,
         "music": music,
+        "captionStyle": caption_style,
     })
     return props
 

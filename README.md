@@ -52,7 +52,9 @@ photos for B-roll (each with a short room label). The pipeline:
    property in general. Budget: at most 45% of the video, never three in a row, hook and last beat
    stay on the speaker.
 6. Remotion `TalkingHead` composition (`renderer/src/talking/`): speaker layer with eased punch-ins and
-   split framing, word-by-word captions placed away from the face, white icon chips and number cards,
+   split framing, captions placed away from the face in one of two styles (**One word**, the default: one
+   word at a time in a light italic, the opening greeting and sign-off big in a heavy italic, punchy lines as a
+   stacked white/orange title beside the head; **Phrase**: short phrases building up word by word), white icon chips and number cards,
    B-roll photos with a slow camera move and room label, and an optional music bed that ducks under
    the voice.
 7. `checks.py` writes a short report after each render (loudness, face framing, photos used,

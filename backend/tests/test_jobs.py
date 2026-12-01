@@ -153,3 +153,21 @@ def test_double_click_queues_one_revision(monkeypatch):
 def test_new_jobs_use_the_built_in_theme(signed_in):
     r = signed_in.post("/api/jobs", data={"mode": "voiceover"}, files={"audio": ("a.mp3", b"ID3")})
     assert r.status_code == 201 and jobs.get_job(r.json()["id"])["template"] == "modern"
+
+
+def test_talking_head_caption_style(signed_in):
+    r = signed_in.post("/api/jobs", data={"mode": "talking_head"}, files={"video": ("v.mp4", b"x")})
+    assert r.status_code == 201
+    assert jobs.get_job(r.json()["id"])["th_options"]["caption_style"] == "word"  # new default
+    r = signed_in.post("/api/jobs", data={"mode": "talking_head", "caption_style": "phrase"}, files={"video": ("v.mp4", b"x")})
+    assert jobs.get_job(r.json()["id"])["th_options"]["caption_style"] == "phrase"
+    r = signed_in.post("/api/jobs", data={"mode": "talking_head", "caption_style": "weird"}, files={"video": ("v.mp4", b"x")})
+    assert jobs.get_job(r.json()["id"])["th_options"]["caption_style"] == "word"
+
+
+def test_th_props_carry_caption_style():
+    from app.services.render import build_th_props
+    beats = [{"start": 0.0, "end": 2.0, "text": "hello"}]
+    scenes = [{"type": "kinetic", "headline": "hello", "layout": "speaker"}]
+    assert build_th_props("abc", beats, scenes, [], 2.0, "en", True, caption_style="word")["captionStyle"] == "word"
+    assert build_th_props("abc", beats, scenes, [], 2.0, "en", True)["captionStyle"] == "phrase"

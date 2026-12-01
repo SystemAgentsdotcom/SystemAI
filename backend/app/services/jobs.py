@@ -265,7 +265,8 @@ def _render_version(job_id: str, scenes: list[dict], template: str, captions: bo
         photos = [{"src": internal_media_url(job_id, p["file"]), "aspect": round(p["width"] / max(1, p["height"]), 4),
                    "label": p.get("label", "")} for p in plan.get("photos") or []]
         props = build_th_props(job_id, plan["beats"], scenes, words, job["duration_seconds"], job.get("language"),
-                               captions, face_y=plan.get("face_y", 0.36), photos=photos, music=music)
+                               captions, face_y=plan.get("face_y", 0.36), photos=photos, music=music,
+                               caption_style=opts.get("caption_style", "phrase"))
     else:
         props = build_props(job_id, plan["beats"], scenes, words, job["duration_seconds"], job.get("language"),
                             captions)
