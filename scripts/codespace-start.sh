@@ -77,6 +77,12 @@ if [ -n "${CODESPACE_NAME:-}" ] && command -v gh >/dev/null 2>&1; then
   gh codespace ports visibility "$PORT:public" -c "$CODESPACE_NAME" >/dev/null 2>&1 || true
 fi
 
+# Keep the website up to date with GitHub while the codespace runs (scripts/codespace-autoupdate.sh).
+# Set AUTOUPDATE=0 as a Codespaces variable to turn it off.
+if [ -z "${AIVG_FROM_AUTOUPDATE:-}" ] && [ "${AUTOUPDATE:-1}" != 0 ]; then
+  setsid nohup bash "$ROOT/scripts/codespace-autoupdate.sh" >/dev/null 2>&1 < /dev/null &
+fi
+
 PW=$(grep -E '^APP_PASSWORD=' "$ROOT/backend/.env" 2>/dev/null | cut -d= -f2-)
 if [ -n "${CODESPACE_NAME:-}" ]; then
   URL="https://$CODESPACE_NAME-$PORT.${GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN:-app.github.dev}"

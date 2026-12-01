@@ -47,7 +47,12 @@ bash scripts/codespace-start.sh
 Automatic: every time the codespace starts, it downloads the newest code from GitHub, installs new
 packages and rebuilds the website when needed (1–3 minutes extra), then starts the website.
 
-To update while the codespace is already running, type this in the terminal (it restarts the website,
+While the codespace is running, it also checks GitHub every 2 minutes. When there is new code and no
+video is being made, it updates and restarts the website by itself (about 1–3 minutes; a video that is
+being made is finished first). Log: `storage/logs/autoupdate.log`. To turn this off, add a Codespaces
+variable `AUTOUPDATE` with value `0`.
+
+To update by hand right away, type this in the terminal (it restarts the website,
 so do it when no video is being made):
 ```bash
 bash scripts/codespace-start.sh
