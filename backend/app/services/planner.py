@@ -18,8 +18,6 @@ from app.services.pdf_data import data_as_prompt, data_numbers_text
 log = logging.getLogger("planner")
 
 SCENE_TYPES = ["hook", "kinetic", "stat", "bar_chart", "line_chart", "donut", "comparison", "list", "icon", "quote", "outro"]
-ICONS = ["trending_up", "trending_down", "money", "users", "globe", "clock", "target", "rocket", "lightbulb", "shield",
-         "heart", "star", "check", "warning", "calendar", "building", "phone", "leaf", "cart", "gear", "chart", "bolt"]
 
 # Motion styles for a scene's entrance; the renderer has one animation per name.
 MOTIONS = ["rise", "slide", "zoom", "reveal", "blur"]
@@ -212,12 +210,6 @@ def _find_word(beat_text: str, wanted: str) -> str | None:
         if len(target) >= 4 and (nw.startswith(target[:5]) or target.startswith(nw[:5])) and len(nw) >= 4:
             return w
     return None
-
-
-def _best_word(beat_text: str) -> str | None:
-    """Longest meaningful word of the beat (accent trigger when nothing better is known)."""
-    cands = [w for w in beat_text.split() if len(_norm_word(w)) >= 5 and _norm_word(w) not in STOPWORDS]
-    return max(cands, key=lambda w: len(_norm_word(w))) if cands else None
 
 
 def _accents(raw: dict, beat: dict) -> list[dict]:

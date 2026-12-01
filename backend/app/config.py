@@ -48,8 +48,6 @@ LOGIN_WINDOW_MINUTES = float(os.getenv("LOGIN_WINDOW_MINUTES", "15"))
 SESSION_DAYS = float(os.getenv("SESSION_DAYS", "30"))
 
 # Vertical 9:16 output
-VIDEO_WIDTH = 1080
-VIDEO_HEIGHT = 1920
 VIDEO_FPS = 30
 
 # Hand-tuned renderer themes; also the ids of the starter brand kits (app/services/brands.py).

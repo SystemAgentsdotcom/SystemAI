@@ -6,4 +6,3 @@
 *.command text eol=lf
 
 # Left out of the shared ZIP (scripts/make-share-zip.ps1).
-docs/base44-prompt.md export-ignore

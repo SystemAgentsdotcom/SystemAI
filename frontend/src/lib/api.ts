@@ -425,9 +425,4 @@ export const SCENE_TYPE_NAMES: Record<SceneType, string> = {
   outro: "Closing title",
 };
 
-export const ICONS = [
-  "trending_up", "trending_down", "money", "users", "globe", "clock", "target", "rocket", "lightbulb", "shield",
-  "heart", "star", "check", "warning", "calendar", "building", "phone", "leaf", "cart", "gear", "chart", "bolt",
-];
-
 export const fmtTime = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
