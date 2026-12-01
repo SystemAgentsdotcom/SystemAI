@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Job } from "@/lib/api";
 import { appendExtras, BrollPicker, DEFAULT_EXTRAS, THAudioOptions, type THExtras } from "./TalkingHeadExtras";
 import TourForm from "./TourForm";
+import VideoTourForm from "./VideoTourForm";
 
 const MAX_MB = 50;
 const MAX_VIDEO_MB = 2048;
@@ -12,7 +13,7 @@ type Mode = "voiceover" | "talking_head" | "property_tour";
 const MODES: { id: Mode; name: string; desc: string }[] = [
   { id: "voiceover", name: "Voice-over", desc: "Audio (+ PDF) → motion graphics" },
   { id: "talking_head", name: "Talking head", desc: "Raw footage → edited video" },
-  { id: "property_tour", name: "Property tour", desc: "Photos → cinematic tour" },
+  { id: "property_tour", name: "Property tour", desc: "Photos or video → tour" },
 ];
 
 export function DropZone({
@@ -84,6 +85,7 @@ export default function CreateForm({
   onCreated: (job: Job) => void;
 }) {
   const [mode, setMode] = useState<Mode>("voiceover");
+  const [tourSource, setTourSource] = useState<"photos" | "video">("photos");
   const [title, setTitle] = useState("");
   const [pdf, setPdf] = useState<File | null>(null);
   const [audio, setAudio] = useState<File | null>(null);
@@ -167,7 +169,18 @@ export default function CreateForm({
         ))}
       </div>
       {mode === "property_tour" ? (
-        <TourForm password={password} onCreated={onCreated} />
+        <>
+          <div className="mt-3 grid grid-cols-2 gap-1 rounded-xl border border-line p-1 text-sm" role="tablist" aria-label="Tour source">
+            {([["photos", "From photos", "Listing photos, 3D camera moves"], ["video", "From video", "Raw walkthrough footage"]] as const).map(([id, name, desc]) => (
+              <button key={id} type="button" role="tab" aria-selected={tourSource === id} onClick={() => setTourSource(id)}
+                className={`rounded-lg px-2 py-1.5 text-left transition ${tourSource === id ? "bg-surface-2 text-foreground ring-1 ring-accent" : "text-muted hover:text-foreground"}`}>
+                <span className="block font-medium leading-tight">{name}</span>
+                <span className="block text-[11px] leading-tight text-muted">{desc}</span>
+              </button>
+            ))}
+          </div>
+          {tourSource === "photos" ? <TourForm password={password} onCreated={onCreated} /> : <VideoTourForm password={password} onCreated={onCreated} />}
+        </>
       ) : (
       <form onSubmit={submit}>
       <p className="mt-3 text-sm text-muted">

@@ -32,7 +32,9 @@ export type Job = {
   duration_seconds: number | null;
   scenes: number | null;
   versions: Version[];
-  mode?: "voiceover" | "talking_head" | "property_tour";
+  mode?: "voiceover" | "talking_head" | "property_tour" | "video_tour";
+  /** Video tours: number of uploaded walkthrough clips. */
+  clips?: number;
   cut_silences?: boolean;
   seconds_removed?: number | null;
   current_version: number | null;
@@ -98,6 +100,19 @@ export const MOVE_NAMES: Record<TourMove, string> = {
   spin_in: "Spin in",
   spin_out: "Spin out",
 };
+
+export type VideoTourSettings = {
+  style: TourStyle;
+  formats: TourFormat[];
+  /** Target length in seconds (15, 30, 45 or 60); shorter when there is not enough good footage. */
+  length: number;
+  look: TourLook;
+  stabilize: boolean;
+  /** "none", "upload" or "builtin:<track>" */
+  music: string;
+  music_volume: number;
+};
+export type VideoTourOptions = { music: string[]; lengths: number[]; max_clips: number; defaults: VideoTourSettings };
 
 /** Length and strength of each photo for a style. */
 export const STYLE_SHOT: Record<TourStyle, { duration: number; intensity: number }> = {
@@ -329,6 +344,17 @@ async function sendPiece(pw: string, id: string, offset: number, blob: Blob): Pr
   }
 }
 
+/** Sends one file in pieces; returns the upload id. onProgress gets the bytes sent so far. */
+async function stageFile(pw: string, file: File, onProgress: (sent: number) => void): Promise<string> {
+  const start = await request<{ id: string }>("/api/uploads", pw, json({ filename: file.name, size: file.size }));
+  let offset = 0;
+  while (offset < file.size) {
+    offset = await sendPiece(pw, start.id, offset, file.slice(offset, Math.min(offset + PIECE, file.size)));
+    onProgress(offset);
+  }
+  return start.id;
+}
+
 /** Sends large video/audio files in pieces and replaces them in `form` with `<field>_upload` = id. */
 async function stageLargeFiles(pw: string, form: FormData, onProgress: (f: number) => void): Promise<number> {
   const big = STAGED_FIELDS.map((field) => [field, form.get(field)] as const).filter(
@@ -337,15 +363,10 @@ async function stageLargeFiles(pw: string, form: FormData, onProgress: (f: numbe
   const total = big.reduce((n, [, f]) => n + f.size, 0);
   let done = 0;
   for (const [field, file] of big) {
-    const start = await request<{ id: string }>("/api/uploads", pw, json({ filename: file.name, size: file.size }));
-    let offset = 0;
-    while (offset < file.size) {
-      offset = await sendPiece(pw, start.id, offset, file.slice(offset, Math.min(offset + PIECE, file.size)));
-      onProgress((done + offset) / total);
-    }
+    const id = await stageFile(pw, file, (sent) => onProgress((done + sent) / total));
     done += file.size;
     form.delete(field);
-    form.set(`${field}_upload`, start.id);
+    form.set(`${field}_upload`, id);
   }
   return total;
 }
@@ -361,6 +382,20 @@ export const api = {
     const staged = await stageLargeFiles(pw, form, (f) => onProgress(f * 0.9));
     return upload<Job>("/api/jobs", pw, form, (f) => onProgress(staged ? 0.9 + f * 0.1 : f));
   },
+  /** Video tour: every clip is sent in pieces first (they are usually large), then the job is created. */
+  createVideoTour: async (pw: string, clips: File[], form: FormData, onProgress: (f: number) => void) => {
+    const total = clips.reduce((n, f) => n + f.size, 0) || 1;
+    let done = 0;
+    const ids: string[] = [];
+    for (const clip of clips) {
+      ids.push(await stageFile(pw, clip, (sent) => onProgress(((done + sent) / total) * 0.95)));
+      done += clip.size;
+    }
+    form.set("mode", "video_tour");
+    form.set("clip_uploads", JSON.stringify(ids));
+    return upload<Job>("/api/jobs", pw, form, (f) => onProgress(0.95 + f * 0.05));
+  },
+  videoTourOptions: (pw: string) => request<VideoTourOptions>("/api/video-tour/options", pw),
   retryJob: (pw: string, id: string) => request<Job>(`/api/jobs/${id}/retry`, pw, { method: "POST" }),
   deleteJob: (pw: string, id: string) => request<void>(`/api/jobs/${id}`, pw, { method: "DELETE" }),
   downloadUrl: (id: string, format?: TourFormat) => `${API_BASE}/api/jobs/${id}/download${format ? `?format=${format}` : ""}`,
