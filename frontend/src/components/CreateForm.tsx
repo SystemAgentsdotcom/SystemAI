@@ -91,6 +91,7 @@ export default function CreateForm({
   const [audio, setAudio] = useState<File | null>(null);
   const [video, setVideo] = useState<File | null>(null);
   const [captions, setCaptions] = useState(true);
+  const [captionStyle, setCaptionStyle] = useState<"word" | "phrase">("word");
   const [cutSilences, setCutSilences] = useState(true);
   const [extras, setExtras] = useState<THExtras>(DEFAULT_EXTRAS);
   const [upload, setUpload] = useState<number | null>(null);
@@ -125,6 +126,7 @@ export default function CreateForm({
     form.append("mode", mode);
     form.append("title", title);
     form.append("captions", String(captions));
+    if (mode === "talking_head") form.append("caption_style", captionStyle);
     form.append("cut_silences", String(cutSilences));
     if (pdf) form.append("pdf", pdf);
     form.append(mode === "talking_head" ? "video" : "audio", main);
@@ -256,6 +258,20 @@ export default function CreateForm({
         </span>
         <input type="checkbox" checked={captions} onChange={(e) => setCaptions(e.target.checked)} className="size-5 accent-[var(--accent)]" />
       </label>
+      {mode === "talking_head" && captions && (
+        <div className="mt-2 grid grid-cols-2 gap-2" role="radiogroup" aria-label="Caption style">
+          {([
+            ["word", "One word", "One word at a time, big greeting & sign-off, stacked titles"],
+            ["phrase", "Phrase", "Short phrases build up word by word"],
+          ] as const).map(([id, name, desc]) => (
+            <button key={id} type="button" role="radio" aria-checked={captionStyle === id} onClick={() => setCaptionStyle(id)}
+              className={`rounded-xl border p-2.5 text-left transition ${captionStyle === id ? "border-accent bg-accent/10 ring-1 ring-accent" : "border-line hover:border-muted"}`}>
+              <span className="block text-sm font-medium">{name}</span>
+              <span className="block text-[11px] leading-tight text-muted">{desc}</span>
+            </button>
+          ))}
+        </div>
+      )}
       {mode === "talking_head" && (
         <label className="mt-2 flex cursor-pointer items-center justify-between rounded-xl border border-line px-4 py-3">
           <span>

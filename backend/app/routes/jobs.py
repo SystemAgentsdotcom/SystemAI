@@ -97,6 +97,7 @@ async def create_job(
     video_upload: str = Form(""),
     audio_upload: str = Form(""),
     clip_uploads: str = Form(""),
+    caption_style: str = Form("word"),
 ):
     """mode=voiceover needs `audio`; mode=talking_head needs `video` (the raw footage), with optional
     listing `photos` for B-roll (+ `photo_labels` = JSON list of short labels, one per photo),
@@ -170,6 +171,8 @@ async def create_job(
     if mode == "talking_head":
         th_options = {
             "remove_stumbles": remove_stumbles,
+            # "word": one word at a time + big greeting / sign-off + stacked titles; "phrase": building phrases.
+            "caption_style": caption_style if caption_style in ("word", "phrase") else "word",
             "clean_audio": clean_audio,
             "music": track,
             "music_volume": round(min(1.0, max(0.05, music_volume)), 2),

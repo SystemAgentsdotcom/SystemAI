@@ -2,6 +2,8 @@ import type { MotionScene } from "../motion/types";
 import type { TourMove } from "../tour/types";
 import type { TemplateName, WordData } from "../types";
 
+export type CaptionStyle = "word" | "phrase";
+
 export type Layout = "speaker" | "speaker_icon" | "speaker_stat" | "split" | "cutaway" | "broll";
 
 /** layout "broll": `photo` = index into THProps.photos, `move` = camera move over it. */
@@ -21,6 +23,9 @@ export type THProps = {
   /** Vertical position of the speaker's face, 0 = top, 1 = bottom. */
   faceY: number;
   showCaptions: boolean;
+  /** "word": one word at a time + big opening/closing words + stacked titles (default for new videos);
+   *  "phrase": short phrases building up word by word. */
+  captionStyle?: CaptionStyle;
   scenes: THScene[];
   words: WordData[];
   photos?: BrollPhoto[];
