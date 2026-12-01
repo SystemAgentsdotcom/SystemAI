@@ -66,5 +66,17 @@ app.mount("/media", ProtectedFiles(directory=JOBS_DIR), name="media")
 if (RENDERER_DIR / "public" / "music").exists():
     app.mount("/builtin-music", StaticFiles(directory=RENDERER_DIR / "public" / "music"), name="builtin-music")
 
+@app.middleware("http")
+async def fresh_pages(request, call_next):
+    """Website pages must be re-checked on every visit: after an update the browser would otherwise keep the
+    old page, which then calls API routes that no longer exist. Hashed assets (/_next/static) keep caching."""
+    response = await call_next(request)
+    path = request.url.path
+    if not path.startswith(("/api/", "/media/", "/_next/static/", "/builtin-music/")) and \
+            response.headers.get("content-type", "").startswith("text/html"):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
 if FRONTEND_DIST.exists():
     app.mount("/", StaticFiles(directory=FRONTEND_DIST, html=True), name="site")
