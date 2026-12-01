@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { api, mediaUrl, MOVE_NAMES, type Job, type TourMove, type TourPlan, type TourSettings, type TourShot } from "@/lib/api";
+import { api, mediaUrl, MOVE_NAMES, STYLE_SHOT, type Job, type TourMove, type TourPlan, type TourSettings, type TourShot } from "@/lib/api";
 import { ShotRow, TourSettingsPanel, tourLength, useDragOrder } from "./TourForm";
 
 const reorder = <T,>(list: T[], from: number, to: number) => {
@@ -24,7 +24,9 @@ export default function TourEditor({ job, password, onSaved }: { job: Job; passw
 
   useEffect(() => {
     api.getTour(password, job.id).then(
-      (p) => {
+      (raw) => {
+        // Tours made before styles existed are "classic".
+        const p = { ...raw, settings: { ...raw.settings, style: raw.settings.style ?? "classic" } };
         setPlan(p);
         setShots(p.shots);
         setSettings(p.settings);
@@ -86,7 +88,7 @@ export default function TourEditor({ job, password, onSaved }: { job: Job; passw
           <p className="text-xs text-muted">Not in the tour — click to add back:</p>
           <div className="mt-1.5 flex flex-wrap gap-2">
             {unused.map((p) => (
-              <button key={p.index} type="button" onClick={() => setShots([...shots, { photo: p.index, move: "auto", duration: 3.5, intensity: 1 }])}
+              <button key={p.index} type="button" onClick={() => setShots([...shots, { photo: p.index, move: "auto", ...STYLE_SHOT[settings.style] }])}
                 className="overflow-hidden rounded-lg border border-line hover:border-accent" title={`Add ${p.name}`}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={mediaUrl(p.url) ?? ""} alt={p.name} className="h-12 w-16 object-cover" />
@@ -100,7 +102,7 @@ export default function TourEditor({ job, password, onSaved }: { job: Job; passw
       )}
 
       <div className="mt-5 border-t border-line pt-5">
-        <TourSettingsPanel settings={settings} onChange={setSettings} tracks={tracks} hasMusicUpload={plan.has_music_upload} length={length} />
+        <TourSettingsPanel settings={settings} onChange={setSettings} onStyle={(st) => setShots((list) => list.map((x) => ({ ...x, ...STYLE_SHOT[st] })))} tracks={tracks} hasMusicUpload={plan.has_music_upload} length={length} />
       </div>
 
       {error && <p className="mt-3 rounded-lg bg-danger/10 px-3 py-2 text-sm text-danger">{error}</p>}

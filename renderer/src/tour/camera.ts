@@ -6,9 +6,10 @@ import type { TourMove } from "./types";
  *   cx, cy  centre of the view in photo coordinates (0..1)
  *   px, py  parallax shift: near pixels (depth 1) move by this much more than far ones (depth 0)
  *   dolly   depth-dependent zoom: near pixels grow faster than far ones (a real dolly, not a zoom)
+ *   roll    rotation of the view in radians (a banking drone / gimbal roll)
  * With a depth map these give a 2.5D "3D photo" camera; without one they are smooth 2D moves.
  */
-export type Camera = { zoom: number; cx: number; cy: number; px: number; py: number; dolly: number };
+export type Camera = { zoom: number; cx: number; cy: number; px: number; py: number; dolly: number; roll: number };
 
 /** Mostly constant speed (like a gimbal or drone), with soft starts and stops. */
 export const glide = (t: number) => {
@@ -26,13 +27,36 @@ const slack = (imgAspect: number, frameAspect: number, zoom: number) => {
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
+/**
+ * Extra zoom so a view rolled by `roll` radians still shows only the photo, never its edge.
+ * In frame-height units the frame is frameAspect × 1 and the cover-fitted photo is at least as big.
+ */
+const rollCover = (roll: number, frameAspect: number, imgAspect: number) => {
+  if (!roll) return 1;
+  const c = Math.cos(Math.abs(roll));
+  const s = Math.sin(Math.abs(roll));
+  const photoW = Math.max(frameAspect, imgAspect);
+  const photoH = imgAspect > frameAspect ? 1 : frameAspect / imgAspect;
+  return Math.max(1, (frameAspect * c + s) / photoW, (frameAspect * s + c) / photoH);
+};
+
+/**
+ * Social-reel timing: the camera bursts in fast (each cut lands mid-motion) and settles toward the end,
+ * like a drone or gimbal shot that was speed-ramped in the edit.
+ */
+export const reelTime = (t: number) => {
+  const c = Math.min(1, Math.max(0, t));
+  return 1 - Math.pow(1 - c, 2.4);
+};
+
 export const cameraAt = (move: TourMove, t: number, imgAspect: number, frameAspect: number, intensity = 1, hasDepth = true): Camera => {
   const p = glide(t);
   const k = Math.max(0.2, Math.min(1.6, intensity));
   // Without depth there is no parallax, so lean a little more on zoom and travel.
   const par = hasDepth ? 1 : 0;
   const base = 1.1; // headroom so parallax never shows the photo's edge
-  const c = (zoom: number, cx = 0.5, cy = 0.5, px = 0, py = 0, dolly = 0): Camera => ({ zoom, cx, cy, px: px * par, py: py * par, dolly: dolly * par });
+  const c = (zoom: number, cx = 0.5, cy = 0.5, px = 0, py = 0, dolly = 0, roll = 0): Camera =>
+    ({ zoom: zoom * rollCover(roll, frameAspect, imgAspect), cx, cy, px: px * par, py: py * par, dolly: dolly * par, roll });
 
   switch (move) {
     case "push_in":
@@ -65,6 +89,15 @@ export const cameraAt = (move: TourMove, t: number, imgAspect: number, frameAspe
       const z = lerp(base + 0.14 * k, base + 0.04 * k, p);
       const s = slack(imgAspect, frameAspect, z).y * 0.7;
       return c(z, 0.5, 0.5 + lerp(s, -s, p), 0, -0.06 * k * (p - 0.5), 0.1 * k);
+    }
+    case "fly_in":
+      // A fast, deep push through the room, as if flying in on a drone.
+      return c(lerp(base, base + 0.42 * k, p), 0.5, lerp(0.52, 0.48, p), 0, 0, 0.6 * k * p);
+    case "spin_in":
+    case "spin_out": {
+      // Push in (or pull out) while the camera banks: the turning reveal of social-media tours.
+      const q = move === "spin_in" ? p : 1 - p;
+      return c(lerp(base, base + 0.3 * k, q), 0.5, 0.5, 0, 0, 0.4 * k * q, lerp(-0.13, 0.05, p) * k);
     }
     case "dolly_diagonal": {
       const z = lerp(base + 0.04 * k, base + 0.2 * k, p);

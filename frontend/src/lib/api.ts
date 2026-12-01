@@ -47,7 +47,9 @@ export type Job = {
 
 export type TourMove =
   | "push_in" | "pull_out" | "pan_left" | "pan_right" | "tilt_up" | "tilt_down"
-  | "orbit_left" | "orbit_right" | "crane_up" | "dolly_diagonal";
+  | "orbit_left" | "orbit_right" | "crane_up" | "dolly_diagonal" | "fly_in" | "spin_in" | "spin_out";
+/** classic: smooth cinematic tour; reel: fast social-media cut (speed ramps, motion blur, bolder moves). */
+export type TourStyle = "classic" | "reel";
 export type TourTransition = "crossfade" | "whip" | "dip_black" | "zoom" | "cut";
 export type TourLook = "natural" | "warm" | "cinematic" | "bright";
 export type TourFormat = "vertical" | "horizontal";
@@ -55,6 +57,7 @@ export type TourFormat = "vertical" | "horizontal";
 export type TourShot = { photo: number; move: TourMove | "auto"; duration: number; intensity: number };
 
 export type TourSettings = {
+  style: TourStyle;
   formats: TourFormat[];
   transition: TourTransition;
   transition_seconds: number;
@@ -91,7 +94,27 @@ export const MOVE_NAMES: Record<TourMove, string> = {
   orbit_right: "Orbit right",
   crane_up: "Crane up",
   dolly_diagonal: "Diagonal glide",
+  fly_in: "Fly in (fast)",
+  spin_in: "Spin in",
+  spin_out: "Spin out",
 };
+
+/** Length and strength of each photo for a style. */
+export const STYLE_SHOT: Record<TourStyle, { duration: number; intensity: number }> = {
+  classic: { duration: 3.5, intensity: 1 },
+  reel: { duration: 1.8, intensity: 1.3 },
+};
+
+export const STYLE_NAMES: Record<TourStyle, { name: string; desc: string }> = {
+  classic: { name: "Cinematic", desc: "Slow, smooth camera moves" },
+  reel: { name: "Social reel", desc: "Fast cuts, speed ramps, motion blur" },
+};
+
+/** Switching style also sets the matching transition and look (both can still be changed after). */
+export const withStyle = (s: TourSettings, style: TourStyle): TourSettings =>
+  style === "reel"
+    ? { ...s, style, transition: "cut", look: "cinematic", title: "", subtitle: "", outro: "" }
+    : { ...s, style, transition: "crossfade", transition_seconds: 0.6 };
 
 export const TRANSITION_NAMES: Record<TourTransition, string> = {
   crossfade: "Crossfade",

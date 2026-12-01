@@ -9,7 +9,13 @@ export type TourMove =
   | "orbit_left"
   | "orbit_right"
   | "crane_up"
-  | "dolly_diagonal";
+  | "dolly_diagonal"
+  | "fly_in"
+  | "spin_in"
+  | "spin_out";
+
+/** classic: smooth cinematic moves; reel: fast social-media cut with speed ramps and motion blur. */
+export type TourStyle = "classic" | "reel";
 
 export type TourTransition = "cut" | "crossfade" | "whip" | "dip_black" | "zoom";
 
@@ -36,6 +42,7 @@ export type TourProps = {
   height: number;
   durationInFrames: number;
   shots: TourShot[];
+  style?: TourStyle;
   transition: TourTransition;
   /** Overlap (crossfade, whip, zoom) or fade length (dip_black) in frames. */
   transitionFrames: number;

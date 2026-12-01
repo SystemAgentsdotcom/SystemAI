@@ -104,3 +104,19 @@ def test_tour_options_endpoint(signed_in):
     assert r.status_code == 200
     body = r.json()
     assert "orbit_left" in body["moves"] and "warm-ambient" in body["music"]
+
+
+def test_reel_style_is_kept_and_unknown_styles_fall_back():
+    assert tour.clean_settings({"style": "reel"})["style"] == "reel"
+    assert tour.clean_settings({"style": "nope"})["style"] == "classic"
+    assert tour.clean_settings({})["style"] == "classic"
+
+
+def test_reel_auto_moves_fly_in_first_and_never_repeat():
+    photos = [{"file": f"p{i}.jpg", "width": 1600, "height": 1200} for i in range(6)]
+    shots = [{"photo": i, "move": "auto", "duration": 1.8, "intensity": 1.3} for i in range(6)]
+    moves = [s["move"] for s in tour.resolve_moves(shots, photos, 9 / 16, "reel")]
+    assert moves[0] == "fly_in" and moves[-1] == "spin_out"
+    assert all(a != b for a, b in zip(moves, moves[1:]))
+    props = tour.build_props(shots, photos, tour.clean_settings({"style": "reel", "transition": "cut"}), "vertical", lambda n: n)
+    assert props["style"] == "reel"
