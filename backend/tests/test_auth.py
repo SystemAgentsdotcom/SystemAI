@@ -66,3 +66,18 @@ def test_media_with_renderer_token(client):
     assert client.get(f"/media/{job_id}/video_v1.mp4?internal=wrong").status_code == 401
     assert client.get(f"/media/{job_id}/video_v1.mp4?internal={auth.INTERNAL_TOKEN}").status_code == 200
 
+
+
+def test_website_pages_are_not_cached(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from app.main import fresh_pages  # noqa: F401 - the middleware is registered on the app
+    from app import main
+    from fastapi import FastAPI
+    from fastapi.responses import HTMLResponse, JSONResponse
+    app = FastAPI()
+    app.middleware("http")(main.fresh_pages)
+    app.get("/")(lambda: HTMLResponse("<html></html>"))
+    app.get("/api/x")(lambda: JSONResponse({}))
+    c = TestClient(app)
+    assert c.get("/").headers["cache-control"] == "no-cache"
+    assert "cache-control" not in c.get("/api/x").headers
