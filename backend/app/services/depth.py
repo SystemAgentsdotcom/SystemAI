@@ -61,10 +61,6 @@ def _get_session():
         return _session
 
 
-def available() -> bool:
-    return _get_session() is not None
-
-
 def estimate(photo: Path, out: Path, max_side: int = 768) -> bool:
     """Writes a smoothed 8-bit grayscale depth map (white = near) next to the photo. False if unavailable."""
     session = _get_session()
