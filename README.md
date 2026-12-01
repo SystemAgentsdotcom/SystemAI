@@ -19,6 +19,8 @@ The website UI is in English. Three modes:
 - **Property tour**: upload listing photos and get a cinematic tour (9:16 and/or 16:9): a depth model
   (MiDaS, CPU) turns every photo into a 2.5D scene filmed with its own camera move, plus transitions,
   colour looks, titles and music. Guide and reference evaluation: [docs/property-tour.md](docs/property-tour.md).
+  Pick **Social reel** for a fast Reels/TikTok-style cut. **From video**: upload raw walkthrough footage instead;
+  the steadiest moments are stabilised, sped up and cut to the beat ([docs/video-tour.md](docs/video-tour.md)).
 
 ## How it works
 1. **Audio** (FFmpeg + faster-whisper): transcribed with per-word timestamps, then cut into 3–9 s beats.

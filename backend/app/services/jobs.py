@@ -15,8 +15,8 @@ import traceback
 import uuid
 from pathlib import Path
 
-from app.config import JOB_RETENTION_DAYS, JOBS_DIR, MAX_PAGES, THEME
-from app.services import broll, checks, cuts, depth, face, media, tour
+from app.config import JOB_RETENTION_DAYS, JOBS_DIR, MAX_PAGES, RENDERER_DIR, THEME
+from app.services import broll, checks, cuts, depth, face, media, tour, video_tour
 from app.services.beats import make_beats
 from app.services.pdf_data import extract_data
 from app.services.planner import plan_scenes, plan_talking_head
@@ -52,6 +52,15 @@ TH_STEPS = {
     "finish": (99, 100, "Finishing"),
 }
 TH_BEAT_SECONDS = 4.0
+
+# Video tour mode (raw walkthrough footage).
+VIDEO_TOUR_STEPS = {
+    "analyse": (2, 25, "Watching the footage: shake, sharpness, light"),
+    "music": (25, 28, "Finding the beat of the music"),
+    "edit": (28, 98, "Stabilising, editing & cutting to the beat"),
+    "join": (98, 99, "Finishing the tour"),
+    "finish": (99, 100, "Finishing"),
+}
 
 # Property tour mode (listing photos).
 TOUR_STEPS = {
@@ -127,7 +136,10 @@ def create_job(job_id: str, title: str, pdf_name: str, audio_name: str, captions
         "current_version": None,
         "pending_render": None,
     }
-    if tour_input is not None:
+    if tour_input is not None and mode == "video_tour":
+        job["video_input"] = tour_input
+        job["clips"] = len(tour_input["clips"])
+    elif tour_input is not None:
         job["tour_input"] = tour_input
         job["photos"] = len(tour_input["photos"])
     if th_options is not None:
@@ -385,6 +397,41 @@ def _render_tour_version(job_id: str, shots: list[dict], settings: dict, note: s
             duration_seconds=round(duration, 2), pending_render=None)
 
 
+def _process_video_tour(job_id: str) -> None:
+    d = job_dir(job_id)
+    job = get_job(job_id)
+    data = job["video_input"]
+    settings = data["settings"]
+    step = lambda name, f=0.0: _step(job_id, name, f, VIDEO_TOUR_STEPS)  # noqa: E731
+    music = None
+    if settings["music"] == "upload" and data.get("music_file"):
+        music = d / data["music_file"]
+    elif settings["music"].startswith("builtin:"):
+        music = RENDERER_DIR / "public" / "music" / f"{settings['music'][8:]}.mp3"
+        music = music if music.exists() else None
+    number = 1
+    files = {fmt: (f"video_v{number}.mp4" if i == 0 else f"video_v{number}_{fmt}.mp4")
+             for i, fmt in enumerate(settings["formats"])}
+    result = video_tour.make([d / c for c in data["clips"]], settings, music, d / "work",
+                             {fmt: d / name for fmt, name in files.items()}, step)
+    write_json({**result, "settings": settings}, d / "video_tour.json")
+    outputs = {fmt: f"/media/{job_id}/{name}" for fmt, name in files.items()}
+    first = settings["formats"][0]
+    thumb_url = None
+    try:
+        media.make_thumbnail(d / files[first], d / f"thumb_v{number}.jpg", min(1.5, result["duration"] / 2))
+        thumb_url = f"/media/{job_id}/thumb_v{number}.jpg"
+    except Exception:  # noqa: BLE001 - optional
+        pass
+    shutil.rmtree(d / "work", ignore_errors=True)
+    version = {"number": number, "created_at": time.time(), "note": "First version", "template": job["template"],
+               "captions": False, "video_url": outputs[first], "thumbnail_url": thumb_url,
+               "scenes": len(result["cuts"]), "outputs": outputs, "files": files}
+    _update(job_id, status="done", stage="Ready", progress=100, versions=[version], current_version=number,
+            video_url=outputs[first], thumbnail_url=thumb_url, scenes=len(result["cuts"]), outputs=outputs,
+            duration_seconds=result["duration"], pending_render=None)
+
+
 def _process_tour(job_id: str) -> None:
     d = job_dir(job_id)
     job = get_job(job_id)
@@ -416,7 +463,7 @@ def _process_tour(job_id: str) -> None:
 # Uploads that are only needed to make the first version; later versions use the prepared copies
 # (proxy.mp4, audio.wav, photo_N.jpg, broll_N.jpg). A phone video can be 2 GB, so they are removed
 # once the first version exists.
-_ORIGINALS = ("input_video.*", "input_audio.*", "input_photo_*", "input_broll_*")
+_ORIGINALS = ("input_video.*", "input_audio.*", "input_photo_*", "input_broll_*", "input_clip_*")
 
 
 def _drop_originals(job_id: str) -> None:
@@ -441,6 +488,9 @@ def _process_mode(job_id: str) -> None:
         return
     if job.get("mode") == "property_tour":
         _process_tour(job_id)
+        return
+    if job.get("mode") == "video_tour":
+        _process_video_tour(job_id)
         return
 
     _step(job_id, "pdf")

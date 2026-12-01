@@ -422,7 +422,8 @@ export default function JobDetail({ job, password, plannerAi, onClose, onChanged
   const [error, setError] = useState<string | null>(null);
   const working = job.status === "queued" || job.status === "processing";
   const versions = [...(job.versions ?? [])].reverse();
-  const isTour = job.mode === "property_tour";
+  const isVideoTour = job.mode === "video_tour";
+  const isTour = job.mode === "property_tour" || isVideoTour;
   const outputs = job.outputs ?? {};
   const formats = (["vertical", "horizontal"] as const).filter((f) => outputs[f]);
   const [view, setView] = useState<"vertical" | "horizontal" | null>(null);
@@ -451,7 +452,7 @@ export default function JobDetail({ job, password, plannerAi, onClose, onChanged
         <div className="mb-5 flex items-start justify-between gap-4">
           <div className="min-w-0">
             <h2 className="truncate text-lg font-semibold">{job.title}</h2>
-            <p className="text-xs text-muted">{isTour ? `Property tour · ${job.photos ?? 0} photos` : job.mode === "talking_head" ? "Talking head" : "Voice-over"} · version {job.current_version} of {job.versions?.length ?? 0}</p>
+            <p className="text-xs text-muted">{isVideoTour ? `Video tour · ${job.clips ?? 0} video${job.clips === 1 ? "" : "s"} · ${job.scenes ?? 0} cuts` : isTour ? `Property tour · ${job.photos ?? 0} photos` : job.mode === "talking_head" ? "Talking head" : "Voice-over"} · version {job.current_version} of {job.versions?.length ?? 0}</p>
           </div>
           <button onClick={onClose} className="rounded-lg px-3 py-1 text-sm text-muted hover:bg-surface-2 hover:text-foreground">Close</button>
         </div>
@@ -514,7 +515,16 @@ export default function JobDetail({ job, password, plannerAi, onClose, onChanged
           </div>
 
           <div className="min-w-0">
-            {isTour ? (
+            {isVideoTour ? (
+              <div className="rounded-xl border border-line bg-surface-2 p-4 text-sm text-muted">
+                <p className="font-medium text-foreground">Edited from your walkthrough footage</p>
+                <p className="mt-2">
+                  The steadiest, sharpest moments of {job.clips ?? 0} video{job.clips === 1 ? "" : "s"} were stabilised, sped up and cut
+                  to the beat of the music{job.duration_seconds ? ` (${job.duration_seconds.toFixed(1)} s)` : ""}.
+                </p>
+                <p className="mt-2">To try another style, length or music, make a new video tour from the same videos.</p>
+              </div>
+            ) : isTour ? (
               <>
                 {working && <p className="mb-3 rounded-lg bg-accent/10 px-3 py-2 text-sm text-accent">A new version is being made. You can edit again when it is ready.</p>}
                 <TourEditor job={job} password={password} onSaved={onChanged} />

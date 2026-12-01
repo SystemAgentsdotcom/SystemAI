@@ -75,7 +75,7 @@ function JobCard({ job, onOpen, password, onChanged }: { job: Job; onOpen: () =>
           <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium ${s.cls}`}>{s.label}</span>
         </div>
         <p className="mt-1 text-xs text-muted">
-          {[fmtDate(job.created_at), job.mode === "talking_head" ? "Talking head" : job.mode === "property_tour" ? "Property tour" : "Voice-over", job.mode === "property_tour" ? Object.keys(job.outputs ?? {}).map((f) => (f === "vertical" ? "9:16" : "16:9")).join(" + ") : null, job.scenes && (job.mode === "property_tour" ? `${job.scenes} photos` : `${job.scenes} scenes`), fmtDuration(job.duration_seconds), job.versions?.length > 1 && `v${job.current_version} of ${job.versions.length}`]
+          {[fmtDate(job.created_at), job.mode === "talking_head" ? "Talking head" : job.mode === "property_tour" ? "Property tour" : job.mode === "video_tour" ? "Video tour" : "Voice-over", job.mode === "property_tour" || job.mode === "video_tour" ? Object.keys(job.outputs ?? {}).map((f) => (f === "vertical" ? "9:16" : "16:9")).join(" + ") : null, job.scenes && (job.mode === "property_tour" ? `${job.scenes} photos` : job.mode === "video_tour" ? `${job.scenes} cuts` : `${job.scenes} scenes`), fmtDuration(job.duration_seconds), job.versions?.length > 1 && `v${job.current_version} of ${job.versions.length}`]
             .filter(Boolean)
             .join(" · ")}
         </p>
