@@ -91,7 +91,6 @@ const tourSampleProps: TourProps = {
   grain: true,
   letterbox: false,
   music: null,
-  sfx: false,
   title: "Modern Family Home",
   subtitle: "Jakarta Selatan · 4 BR",
   outro: "Schedule a viewing",

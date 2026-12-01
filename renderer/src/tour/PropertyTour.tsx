@@ -142,12 +142,6 @@ export const PropertyTour: React.FC<TourProps> = (props) => {
           volume={(f) => music.volume * interpolate(f, [0, fps, durationInFrames - fps * 2, durationInFrames], [0, 1, 1, 0], CLAMP)}
         />
       )}
-      {props.sfx && props.transition === "whip" &&
-        shots.slice(1).map((s, i) => (
-          <Sequence key={`sfx${i}`} from={Math.max(0, s.startFrame - 4)} durationInFrames={fps} name="Whoosh">
-            <Audio src={staticFile("sfx/whoosh.wav")} volume={0.5} />
-          </Sequence>
-        ))}
     </AbsoluteFill>
   );
 };

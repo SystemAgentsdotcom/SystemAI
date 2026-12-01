@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from "react";
 import {
-  ACCENT_NAMES, api, BROLL_MOVES, fmtTime, LAYOUT_NAMES, mediaUrl, MOTIONS, SCENE_TYPE_NAMES, SPLIT_TYPES, styleLabel,
-  type Accent, type BrollMove, type Check, type Job, type Layout, type Motion, type Plan, type Proposal, type Scene, type SceneType, type Brand,
+  ACCENT_NAMES, api, BROLL_MOVES, fmtTime, LAYOUT_NAMES, mediaUrl, MOTIONS, SCENE_TYPE_NAMES, SPLIT_TYPES,
+  type Accent, type BrollMove, type Check, type Job, type Layout, type Motion, type Plan, type Proposal, type Scene, type SceneType,
 } from "@/lib/api";
 import { ProgressBar } from "./JobList";
 import TourEditor from "./TourEditor";
@@ -347,10 +347,9 @@ function SceneEditor({ scene, index, beat, th, photos, onChange }: { scene: Scen
   );
 }
 
-function EditScenes({ job, brands, password, onSaved }: { job: Job; brands: Brand[]; password: string; onSaved: () => void }) {
+function EditScenes({ job, password, onSaved }: { job: Job; password: string; onSaved: () => void }) {
   const [plan, setPlan] = useState<Plan | null>(null);
   const [scenes, setScenes] = useState<Scene[]>([]);
-  const [template, setTemplate] = useState("");
   const [captions, setCaptions] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -361,7 +360,6 @@ function EditScenes({ job, brands, password, onSaved }: { job: Job; brands: Bran
       (p) => {
         setPlan(p);
         setScenes(p.scenes);
-        setTemplate(p.look.template);
         setCaptions(p.look.captions);
       },
       (e) => setError(e instanceof Error ? e.message : String(e)),
@@ -370,13 +368,13 @@ function EditScenes({ job, brands, password, onSaved }: { job: Job; brands: Bran
 
   if (!plan) return <p className="text-sm text-muted">{error ?? "Loading scenes…"}</p>;
 
-  const dirty = JSON.stringify(scenes) !== JSON.stringify(plan.scenes) || template !== plan.look.template || captions !== plan.look.captions;
+  const dirty = JSON.stringify(scenes) !== JSON.stringify(plan.scenes) || captions !== plan.look.captions;
 
   const save = async () => {
     setBusy(true);
     setError(null);
     try {
-      await api.saveManualVersion(password, job.id, scenes, template, captions, "Manual edit");
+      await api.saveManualVersion(password, job.id, scenes, captions, "Manual edit");
       onSaved();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -387,18 +385,10 @@ function EditScenes({ job, brands, password, onSaved }: { job: Job; brands: Bran
 
   return (
     <div>
-      <div className="grid grid-cols-2 gap-3">
-        <label className="text-xs text-muted">Brand kit
-          <select value={template} onChange={(e) => setTemplate(e.target.value)} className={`${input} mt-1`}>
-            {!plan.templates.includes(template) && <option value={template} disabled>{styleLabel(template, brands)}</option>}
-            {plan.templates.map((t) => <option key={t} value={t}>{styleLabel(t, brands)}</option>)}
-          </select>
-        </label>
-        <label className="flex items-end gap-2 pb-2 text-sm">
-          <input type="checkbox" checked={captions} onChange={(e) => setCaptions(e.target.checked)} className="size-4 accent-[var(--accent)]" />
-          Subtitles
-        </label>
-      </div>
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={captions} onChange={(e) => setCaptions(e.target.checked)} className="size-4 accent-[var(--accent)]" />
+        Subtitles
+      </label>
       <div className="mt-4 space-y-2">
         {scenes.map((s, i) => (
           <SceneEditor key={i} scene={s} index={i} beat={plan.beats[i]} th={plan.mode === "talking_head"} photos={plan.photos ?? []} onChange={(ns) => setScenes(scenes.map((x, j) => (j === i ? ns : x)))} />
@@ -413,7 +403,6 @@ function EditScenes({ job, brands, password, onSaved }: { job: Job; brands: Bran
           <button
             onClick={() => {
               setScenes(plan.scenes);
-              setTemplate(plan.look.template);
               setCaptions(plan.look.captions);
             }}
             className="rounded-xl border border-line px-4 text-sm hover:bg-surface-2"
@@ -428,7 +417,7 @@ function EditScenes({ job, brands, password, onSaved }: { job: Job; brands: Bran
 
 // ---------- panel ----------
 
-export default function JobDetail({ job, brands, password, plannerAi, onClose, onChanged }: { job: Job; brands: Brand[]; password: string; plannerAi: boolean; onClose: () => void; onChanged: () => void }) {
+export default function JobDetail({ job, password, plannerAi, onClose, onChanged }: { job: Job; password: string; plannerAi: boolean; onClose: () => void; onChanged: () => void }) {
   const [tab, setTab] = useState<"ask" | "edit">("ask");
   const [error, setError] = useState<string | null>(null);
   const working = job.status === "queued" || job.status === "processing";
@@ -462,7 +451,7 @@ export default function JobDetail({ job, brands, password, plannerAi, onClose, o
         <div className="mb-5 flex items-start justify-between gap-4">
           <div className="min-w-0">
             <h2 className="truncate text-lg font-semibold">{job.title}</h2>
-            <p className="text-xs text-muted">{isTour ? `Property tour · ${job.photos ?? 0} photos` : styleLabel(job.template, brands)} · version {job.current_version} of {job.versions?.length ?? 0}</p>
+            <p className="text-xs text-muted">{isTour ? `Property tour · ${job.photos ?? 0} photos` : job.mode === "talking_head" ? "Talking head" : "Voice-over"} · version {job.current_version} of {job.versions?.length ?? 0}</p>
           </div>
           <button onClick={onClose} className="rounded-lg px-3 py-1 text-sm text-muted hover:bg-surface-2 hover:text-foreground">Close</button>
         </div>
@@ -543,7 +532,7 @@ export default function JobDetail({ job, brands, password, plannerAi, onClose, o
             {tab === "ask" ? (
               <AskAi job={job} password={password} plannerAi={plannerAi} onApplied={onChanged} />
             ) : (
-              <EditScenes job={job} brands={brands} password={password} onSaved={onChanged} />
+              <EditScenes job={job} password={password} onSaved={onChanged} />
             )}
             </>
             )}

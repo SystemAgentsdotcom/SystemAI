@@ -96,7 +96,7 @@ sudo docker compose up -d
 |---|---|---|
 | `APP_PASSWORD` | (required) | Website password |
 | `DOMAIN` | | Domain for HTTPS |
-| `WHISPER_LANGUAGE` | `en` | Default spoken language (`id`, `es`, …, or `auto` to detect). Each video can pick its own |
+| `WHISPER_LANGUAGE` | `en` | Spoken language of uploads (`id`, `es`, …, or `auto` to detect) |
 | `JOB_RETENTION_DAYS` | `30` | Finished videos are deleted automatically after this many days (`0` = never) |
 | `REMOTION_CONCURRENCY` | cores − 1 | Frames rendered at the same time (never more than the cores) |
 | `RENDER_TIMEOUT_MINUTES` | `90` | Renders that take longer are stopped |

@@ -1,11 +1,11 @@
 import React, { useMemo } from "react";
 import { AbsoluteFill, interpolate, OffthreadVideo, Sequence, useCurrentFrame } from "remotion";
-import { AccentRow, Sfx } from "../motion/Accents";
+import { AccentRow } from "../motion/Accents";
 import type { Accent } from "../motion/types";
 import { Backdrop } from "../motion/Backdrop";
 import { SceneSwitch } from "../motion/Scenes";
 import { CLAMP, decimalsOf, EASE, formatValue } from "../motion/util";
-import { resolveTheme, type Theme } from "../themes";
+import { getTheme, type Theme } from "../themes";
 import { BrollShot, MusicBed } from "./Broll";
 import { KineticCaptions } from "./Captions";
 import type { Layout, THProps, THScene } from "./types";
@@ -214,8 +214,8 @@ const captionYFor = (layout: Layout, faceY: number) => {
   return Math.max(layout === "speaker_icon" ? H * 0.6 : H * 0.62, below);
 };
 
-export const TalkingHead: React.FC<THProps> = ({ template, brand, locale, videoSrc, faceY, showCaptions, sfx = true, scenes, words, durationInFrames, photos = [], music }) => {
-  const theme = resolveTheme(template, brand);
+export const TalkingHead: React.FC<THProps> = ({ template, locale, videoSrc, faceY, showCaptions, scenes, words, durationInFrames, photos = [], music }) => {
+  const theme = getTheme(template);
   const frame = useCurrentFrame();
   const idx = useSceneIndex(scenes);
   const layout = scenes[idx]?.layout ?? "speaker";
@@ -259,21 +259,6 @@ export const TalkingHead: React.FC<THProps> = ({ template, brand, locale, videoS
         const list = scene.layout.startsWith("speaker") ? accentsOf(scene) : [];
         return list.length ? <AccentRow key={`a${i}`} accents={list} theme={theme} top={accentTop} endFrame={scene.startFrame + scene.durationInFrames} /> : null;
       })}
-
-      {sfx &&
-        scenes.map((scene, i) => {
-          const prev = scenes[i - 1];
-          const big = (l: string | undefined) => l === "split" || l === "cutaway" || l === "broll";
-          const out: React.ReactNode[] = [];
-          if (i > 0 && (big(scene.layout) || big(prev?.layout)) && scene.layout !== prev?.layout) out.push(<Sfx key="w" at={scene.startFrame - 6} sound="whoosh" volume={0.2} />);
-          if (scene.layout === "speaker_stat") out.push(<Sfx key="c" at={scene.cueFrame ?? scene.startFrame} sound="swish" volume={0.28} />);
-          if (scene.layout.startsWith("speaker")) accentsOf(scene).forEach((a, j) => out.push(<Sfx key={`p${j}`} at={a.frame ?? scene.startFrame} sound="pop" volume={0.3} />));
-          if (scene.layout === "cutaway")
-            words
-              .filter((w) => w.startFrame >= scene.startFrame && w.startFrame < scene.startFrame + scene.durationInFrames)
-              .forEach((w, j) => out.push(<Sfx key={`t${j}`} at={w.startFrame} sound="tick" volume={0.12} />));
-          return <React.Fragment key={`s${i}`}>{out}</React.Fragment>;
-        })}
 
       {music && <MusicBed music={music} words={words} durationInFrames={durationInFrames} />}
 

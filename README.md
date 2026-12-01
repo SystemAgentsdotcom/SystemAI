@@ -29,7 +29,7 @@ The website UI is in English. Three modes:
    rule-based planner is used.
 4. **Animation** (Remotion): scene library in `renderer/src/motion/`, shape transitions between
    scenes, animated backdrop, audio-reactive glow and equalizer, optional word-highlighted captions.
-   Looks come from **brand kits** (see below). Preview every scene type with `npx remotion studio src/index.ts`.
+   Every video uses the built-in Modern theme (`renderer/src/themes.ts`). Preview every scene type with `npx remotion studio src/index.ts`.
 5. **Output**: H.264/AAC MP4, BT.709, 30 fps. `storage/jobs/<id>/plan.json` shows the plan for each video.
 
 ## Talking-head mode
@@ -63,17 +63,8 @@ Every render is a numbered version (`scenes_vN.json`, `video_vN.mp4`); any earli
 - **Ask AI**: a written request ("make scene 3 a donut chart", "at 0:20 change the title…") is turned
   into scene edits by the local LLM. Only the changed scenes come back from the model; the merge,
   validation and the change list shown to the user are computed in code. Times are mapped to scenes.
-- **Edit scenes**: direct editing of type, text, numbers, chart data, icon, brand kit and subtitles.
+- **Edit scenes**: direct editing of type, text, numbers, chart data, icon and subtitles.
 Revisions re-render only (no transcription or planning), so they take about 2 minutes.
-
-## Brand kits
-A brand kit is the user's own look: background, text and two brand colours, headline and body font
-(19 Google Fonts), box or outlined subtitles, key word in the main colour or a serif italic,
-glow / rays / plain backdrop and ALL CAPS. Kits live in `storage/brands/` (`/api/brands`); a job's
-`template` is the kit id. Modern, Bold and Minimal are starter kits, created once and editable.
-An unchanged starter kit renders with its hand-tuned theme (`renderer/src/themes.ts`); any other
-kit is sent as `props.brand` and `themeFromBrand` derives the full theme from it. The font list is
-kept in three places: `backend/app/services/brands.py`, `renderer/src/fonts.ts`, `frontend/src/lib/api.ts`.
 
 ## Structure
 ```
@@ -81,11 +72,11 @@ ai-video-generator/
 ├── frontend/        Next.js website (static export → frontend/out), English UI
 ├── backend/         FastAPI: /api (jobs), /media (job files), serves the website
 │   ├── app/auth.py    password, session cookie, protected media, login rate limit
-│   ├── app/services/  planner, revise, brands, broll, cuts, face, checks, beats, numbers, pdf_data, transcribe, render, jobs
+│   ├── app/services/  planner, revise, broll, cuts, face, checks, beats, numbers, pdf_data, transcribe, render, jobs
 │   └── tests/         pytest (pip install -r requirements-dev.txt; python -m pytest)
 ├── renderer/        Remotion project (src/motion) + render.mjs called by the backend
 ├── scripts/         setup.ps1, start.ps1, make-share-zip.ps1
-├── storage/         jobs, brand kits and models at runtime (not in Git)
+├── storage/         jobs and models at runtime (not in Git)
 ├── Dockerfile       app container (any Docker host, x86-64/ARM64; also Hugging Face Spaces)
 ├── docker-compose.yml  app + local AI (Ollama) + optional HTTPS (Caddy)
 ├── deploy/          install-server.sh, Caddyfile, .env.example
@@ -121,7 +112,7 @@ Open http://localhost:8000. For frontend development with hot reload, also run `
 |---|---|---|
 | `APP_PASSWORD` | empty | When set, the website asks for this password |
 | `WHISPER_MODEL` | `small` | `base` is faster, `medium` is more accurate |
-| `WHISPER_LANGUAGE` | `en` | Default spoken language (`id`, …, or `auto` to detect); each upload can pick its own |
+| `WHISPER_LANGUAGE` | `en` | Spoken language of uploads (`id`, …, or `auto` to detect) |
 | `MAX_UPLOAD_MB` | `50` | Per-file upload limit |
 | `MAX_PAGES` | `30` | PDF pages used |
 | `REMOTION_CONCURRENCY` | auto | Parallel frames while rendering |

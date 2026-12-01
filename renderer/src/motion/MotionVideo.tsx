@@ -1,8 +1,8 @@
 import React from "react";
 import { AbsoluteFill, Audio, Sequence, useCurrentFrame, useVideoConfig } from "remotion";
 import { Captions } from "../components/Captions";
-import { resolveTheme } from "../themes";
-import { AccentRow, Sfx } from "./Accents";
+import { getTheme } from "../themes";
+import { AccentRow } from "./Accents";
 import { Backdrop } from "./Backdrop";
 import { SceneSwitch } from "./Scenes";
 import { SceneFrame } from "./Transitions";
@@ -22,8 +22,8 @@ const ProgressBar: React.FC<{ color: string }> = ({ color }) => {
 /** Scene types whose content leaves room below it for the accent row. */
 const ROOM_FOR_ACCENTS: MotionScene["type"][] = ["hook", "kinetic", "quote", "outro", "icon", "stat", "donut"];
 
-export const MotionVideo: React.FC<MotionProps> = ({ template, brand, locale, audioSrc, showCaptions, sfx = true, scenes, words, durationInFrames }) => {
-  const theme = resolveTheme(template, brand);
+export const MotionVideo: React.FC<MotionProps> = ({ template, locale, audioSrc, showCaptions, scenes, words, durationInFrames }) => {
+  const theme = getTheme(template);
   return (
     <AbsoluteFill style={{ backgroundColor: theme.bg, fontFamily: theme.bodyFont }}>
       <Backdrop theme={theme} />
@@ -47,17 +47,6 @@ export const MotionVideo: React.FC<MotionProps> = ({ template, brand, locale, au
           <AccentRow key={`a${i}`} accents={scene.accents} theme={theme} top={1340} endFrame={scene.startFrame + scene.durationInFrames} />
         ) : null,
       )}
-
-      {sfx &&
-        scenes.map((scene, i) => (
-          <React.Fragment key={`s${i}`}>
-            {i > 0 && <Sfx at={scene.startFrame - 6} sound="whoosh" volume={0.16} />}
-            {(scene.type === "stat" || scene.type === "donut") && scene.cueFrame !== undefined && scene.cueFrame > scene.startFrame + 4 && (
-              <Sfx at={scene.cueFrame} sound="tick" volume={0.25} />
-            )}
-            {ROOM_FOR_ACCENTS.includes(scene.type) && scene.accents?.map((a, j) => <Sfx key={j} at={a.frame ?? scene.startFrame} sound="pop" volume={0.3} />)}
-          </React.Fragment>
-        ))}
 
       {showCaptions ? <Captions words={words} theme={theme} /> : null}
       <ProgressBar color={theme.accent} />

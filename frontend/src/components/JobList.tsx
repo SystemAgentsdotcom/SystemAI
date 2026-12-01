@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { api, mediaUrl, styleLabel, type Brand, type Job } from "@/lib/api";
+import { api, mediaUrl, type Job } from "@/lib/api";
 
 export const STATUS: Record<Job["status"], { label: string; cls: string }> = {
   queued: { label: "Queued", cls: "bg-surface-2 text-muted" },
@@ -28,7 +28,7 @@ export function ProgressBar({ job }: { job: Job }) {
   );
 }
 
-function JobCard({ job, brands, onOpen, password, onChanged }: { job: Job; brands: Brand[]; onOpen: () => void; password: string; onChanged: () => void }) {
+function JobCard({ job, onOpen, password, onChanged }: { job: Job; onOpen: () => void; password: string; onChanged: () => void }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const s = STATUS[job.status];
@@ -75,7 +75,7 @@ function JobCard({ job, brands, onOpen, password, onChanged }: { job: Job; brand
           <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium ${s.cls}`}>{s.label}</span>
         </div>
         <p className="mt-1 text-xs text-muted">
-          {[fmtDate(job.created_at), job.mode === "talking_head" ? "Talking head" : job.mode === "property_tour" ? "Property tour" : "Voice-over", job.mode === "property_tour" ? Object.keys(job.outputs ?? {}).map((f) => (f === "vertical" ? "9:16" : "16:9")).join(" + ") : styleLabel(job.template, brands), job.scenes && (job.mode === "property_tour" ? `${job.scenes} photos` : `${job.scenes} scenes`), fmtDuration(job.duration_seconds), job.versions?.length > 1 && `v${job.current_version} of ${job.versions.length}`]
+          {[fmtDate(job.created_at), job.mode === "talking_head" ? "Talking head" : job.mode === "property_tour" ? "Property tour" : "Voice-over", job.mode === "property_tour" ? Object.keys(job.outputs ?? {}).map((f) => (f === "vertical" ? "9:16" : "16:9")).join(" + ") : null, job.scenes && (job.mode === "property_tour" ? `${job.scenes} photos` : `${job.scenes} scenes`), fmtDuration(job.duration_seconds), job.versions?.length > 1 && `v${job.current_version} of ${job.versions.length}`]
             .filter(Boolean)
             .join(" · ")}
         </p>
@@ -117,7 +117,6 @@ function JobCard({ job, brands, onOpen, password, onChanged }: { job: Job; brand
 
 export default function JobList({
   jobs,
-  brands,
   retentionDays,
   error,
   password,
@@ -125,7 +124,6 @@ export default function JobList({
   onOpen,
 }: {
   jobs: Job[];
-  brands: Brand[];
   retentionDays: number;
   error: string | null;
   password: string;
@@ -150,7 +148,7 @@ export default function JobList({
       ) : (
         <div className="grid gap-3 xl:grid-cols-2">
           {jobs.map((job) => (
-            <JobCard key={job.id} job={job} brands={brands} password={password} onChanged={onChanged} onOpen={() => onOpen(job.id)} />
+            <JobCard key={job.id} job={job} password={password} onChanged={onChanged} onOpen={() => onOpen(job.id)} />
           ))}
         </div>
       )}

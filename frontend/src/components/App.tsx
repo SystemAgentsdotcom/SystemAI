@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { api, ApiError, getSavedPassword, savePassword, type Brand, type Health, type Job } from "@/lib/api";
+import { api, ApiError, getSavedPassword, savePassword, type Health, type Job } from "@/lib/api";
 import CreateForm from "./CreateForm";
 import JobDetail from "./JobDetail";
 import JobList from "./JobList";
@@ -34,7 +34,6 @@ export default function App() {
   const [health, setHealth] = useState<Health | null>(null);
   const [password, setPassword] = useState("");
   const [jobs, setJobs] = useState<Job[]>([]);
-  const [brands, setBrands] = useState<Brand[]>([]);
   const [openId, setOpenId] = useState<string | null>(null);
   const [listError, setListError] = useState<string | null>(null);
 
@@ -49,10 +48,9 @@ export default function App() {
   useEffect(connect, [connect]);
 
   const refresh = useCallback(() => {
-    Promise.all([api.listJobs(password), api.listBrands(password)]).then(
-      ([j, b]) => {
+    api.listJobs(password).then(
+      (j) => {
         setJobs(j);
-        setBrands(b);
         setListError(null);
       },
       (e) => {
@@ -123,13 +121,13 @@ export default function App() {
 
       {auth === "ready" && (
         <div className="grid gap-8 lg:grid-cols-[minmax(0,420px)_minmax(0,1fr)]">
-          <CreateForm password={password} brands={brands} defaultLanguage={health?.whisper_language ?? "en"} onBrandsChanged={refresh} onCreated={(job) => setJobs((prev) => [job, ...prev])} />
-          <JobList jobs={jobs} brands={brands} retentionDays={health?.retention_days ?? 0} error={listError} password={password} onChanged={refresh} onOpen={setOpenId} />
+          <CreateForm password={password} onCreated={(job) => setJobs((prev) => [job, ...prev])} />
+          <JobList jobs={jobs} retentionDays={health?.retention_days ?? 0} error={listError} password={password} onChanged={refresh} onOpen={setOpenId} />
         </div>
       )}
 
       {openJob && (
-        <JobDetail job={openJob} brands={brands} password={password} plannerAi={health?.planner_ai ?? false} onClose={() => setOpenId(null)} onChanged={refresh} />
+        <JobDetail job={openJob} password={password} plannerAi={health?.planner_ai ?? false} onClose={() => setOpenId(null)} onChanged={refresh} />
       )}
     </div>
   );

@@ -122,25 +122,23 @@
     <ol>
       <li>Upload the <b>voice-over</b> (MP3, WAV or M4A, e.g. from ElevenLabs).</li>
       <li>Optional: upload a <b>PDF with numbers or tables</b>. It is never shown in the video; the AI uses it for chart data.</li>
-      <li>Pick a <b>brand kit</b> and choose whether you want <b>subtitles</b>, then click <b>Generate video</b>.</li>
+      <li>Choose whether you want <b>subtitles</b>, then click <b>Generate video</b>.</li>
       <li>When it is <b>Ready</b>, click <b>Open &amp; revise</b> to watch it, or <b>Download MP4</b>.</li>
     </ol>
     <h3>Edit a talking-head video</h3>
     <ol>
       <li>At the top of the form, choose <b>Talking head</b>.</li>
       <li>Upload the <b>raw footage</b> of someone talking to camera (MP4 or MOV straight from the phone, up to 2 GB). Vertical works best; horizontal video is centre-cropped to 9:16.</li>
-      <li>Optional: <b>property photos</b> (give each a room name, e.g. “Kitchen” or “Pool”; they appear full screen when you talk about that room), a <b>PDF</b> with numbers, a <b>brand kit</b>, <b>Subtitles</b>, <b>Remove pauses</b>, <b>Remove stumbles &amp; retakes</b> (only the last take of a sentence you restarted stays), <b>Clean up voice</b> (less wind and hum, even volume) and <b>Background music</b> (quieter while you speak).</li>
+      <li>Optional: <b>property photos</b> (give each a room name, e.g. “Kitchen” or “Pool”; they appear full screen when you talk about that room), a <b>PDF</b> with numbers, <b>Subtitles</b>, <b>Remove pauses</b>, <b>Remove stumbles &amp; retakes</b> (only the last take of a sentence you restarted stays), <b>Clean up voice</b> (less wind and hum, even volume) and <b>Background music</b> (quieter while you speak).</li>
       <li>Click <b>Generate video</b>. The AI edits it: word-by-word captions, gentle zooms, icon chips, number cards, split screens with charts and full-screen word moments.</li>
     </ol>
     <p class="muted">Each part of the video gets a layout you can change later in <b>Edit scenes</b> (Speaker only, Speaker + icon, Speaker + number card, Split screen, Full-screen words, Property photo). Horizontal footage is framed around your face. Under the video, the <b>Automatic check</b> lists anything worth fixing (volume, framing, photos not shown).</p>
     <h3>Revise a video</h3>
     <ul>
       <li><b>Ask AI</b>: write what to change, e.g. <i>“Make scene 3 a donut chart”</i> or <i>“At 0:20 change the title to …”</i>. Check the proposed changes, then click <b>Apply &amp; render</b>.</li>
-      <li><b>Edit scenes</b>: change text, numbers, chart data, icons, brand kit or subtitles yourself, then click <b>Render new version</b>.</li>
+      <li><b>Edit scenes</b>: change text, numbers, chart data, icons or subtitles yourself, then click <b>Render new version</b>.</li>
       <li><b>Versions</b>: every revision is saved; click <b>Use this</b> to go back to an earlier one.</li>
     </ul>
-    <h3>Brand kits</h3>
-    <p>A brand kit is your own look: background, text and two brand colours, a headline font and a body font (Google Fonts), box or outlined subtitles, the key-word style, the background effect and ALL CAPS. Modern, Bold and Minimal are starter kits. Click <b>+ New brand kit</b> to make one (it starts as a copy of the selected kit), or hover a kit and click the pencil to edit or delete it. The preview shows the result as you change it.</p>
   </div>
 
   <div class="card">
@@ -171,7 +169,7 @@
     <h3>Mac: “command not found” or “permission denied”</h3>
     <p>Close Terminal, open a new one and run the step again using <code>bash</code> + drag-and-drop as described above.</p>
     <h3>Narration in another language</h3>
-    <p>The spoken language is English (US) by default; pick another one per video under <b>Spoken language</b> on the form. To change the default, set <code>WHISPER_LANGUAGE=id</code> (or <code>auto</code> to detect it) in <code>backend/.env</code> and restart.</p>
+    <p>The spoken language is English (US) by default. To change it, set <code>WHISPER_LANGUAGE=id</code> (or <code>auto</code> to detect it) in <code>backend/.env</code> and restart.</p>
   </div>
 
   <h2>Uninstall</h2>
