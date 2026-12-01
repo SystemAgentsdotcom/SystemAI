@@ -25,6 +25,15 @@ if [ ! -f "$ROOT/storage/.password-default-off" ] && [ -f "$ROOT/backend/.env" ]
   touch "$ROOT/storage/.password-default-off"
 fi
 
+# A branch that does not track GitHub's copy would never be updated: connect it once (main → origin/main).
+if ! git -C "$ROOT" rev-parse --abbrev-ref '@{u}' >/dev/null 2>&1; then
+  BRANCH=$(git -C "$ROOT" rev-parse --abbrev-ref HEAD 2>/dev/null)
+  if [ -n "$BRANCH" ] && [ "$BRANCH" != "HEAD" ] && timeout 60 git -C "$ROOT" fetch -q origin "$BRANCH" 2>/dev/null; then
+    git -C "$ROOT" branch -q --set-upstream-to="origin/$BRANCH" "$BRANCH" 2>/dev/null \
+      && echo "Connected branch $BRANCH to GitHub (origin/$BRANCH) for automatic updates."
+  fi
+fi
+
 # Automatic update: take the newest code from GitHub. Only fast-forwards, so nothing local is ever
 # overwritten; if that is not possible the current version keeps running and a hint is shown.
 if git -C "$ROOT" rev-parse --abbrev-ref '@{u}' >/dev/null 2>&1; then
@@ -40,6 +49,11 @@ if git -C "$ROOT" rev-parse --abbrev-ref '@{u}' >/dev/null 2>&1; then
     echo "  [!] Could not update automatically (see storage/logs/update.log). The current version keeps running."
     echo "      To force the newest version: git fetch && git reset --hard @{u} && bash scripts/codespace-start.sh"
   fi
+fi
+
+if ! git -C "$ROOT" rev-parse --abbrev-ref '@{u}' >/dev/null 2>&1; then
+  echo "  [!] This copy is not connected to GitHub, so it cannot update itself."
+  echo "      Fix once: git fetch origin && git branch --set-upstream-to=origin/main main"
 fi
 
 # After an update: bring the Python packages and the website up to date. Runs only when the code
