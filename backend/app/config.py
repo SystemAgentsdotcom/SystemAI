@@ -22,7 +22,7 @@ FRONTEND_ORIGINS = os.getenv("FRONTEND_ORIGINS", "http://localhost:3000").split(
 APP_PASSWORD = os.getenv("APP_PASSWORD", "")
 
 WHISPER_MODEL = os.getenv("WHISPER_MODEL", "small")
-# Spoken language when the upload doesn't pick one: English (US) by default; "auto" = detect it.
+# Spoken language of uploads: English (US) by default; "auto" = detect it.
 _lang = os.getenv("WHISPER_LANGUAGE", "en").strip().lower()
 WHISPER_LANGUAGE = None if _lang in ("", "auto") else _lang
 
@@ -50,8 +50,8 @@ SESSION_DAYS = float(os.getenv("SESSION_DAYS", "30"))
 # Vertical 9:16 output
 VIDEO_FPS = 30
 
-# Hand-tuned renderer themes; also the ids of the starter brand kits (app/services/brands.py).
-TEMPLATES = ("modern", "bold", "minimal")
+# The renderer theme every video uses (renderer/src/themes.ts).
+THEME = "modern"
 
 for d in (JOBS_DIR, MODELS_DIR):
     d.mkdir(parents=True, exist_ok=True)

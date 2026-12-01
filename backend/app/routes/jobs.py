@@ -84,10 +84,8 @@ async def create_job(
     video: UploadFile | None = File(None),
     pdf: UploadFile | None = File(None),
     title: str = Form(""),
-    template: str = Form("modern"),
     captions: bool = Form(True),
     cut_silences: bool = Form(True),
-    sfx: bool = Form(True),
     photos: list[UploadFile] | None = File(None),
     music: UploadFile | None = File(None),
     tour_options: str = Form(""),
@@ -96,24 +94,18 @@ async def create_job(
     music_track: str = Form("none"),
     music_volume: float = Form(0.5),
     photo_labels: str = Form(""),
-    language: str = Form(""),
     video_upload: str = Form(""),
     audio_upload: str = Form(""),
 ):
     """mode=voiceover needs `audio`; mode=talking_head needs `video` (the raw footage), with optional
     listing `photos` for B-roll (+ `photo_labels` = JSON list of short labels, one per photo),
     `remove_stumbles`, `clean_audio`, `music_track` ("none" or "builtin:<track>") and `music_volume`;
-    `language` = spoken language ("id", "en", "auto"; empty = the server setting);
     mode=property_tour needs `photos` (in upload order), optional `music`, and `tour_options`
     = JSON {"shots": [{photo, move, duration, intensity}], "settings": {...}}."""
     if mode == "property_tour":
         return await _create_tour(title, photos or [], music, tour_options)
     if mode not in ("voiceover", "talking_head"):
         raise HTTPException(status_code=400, detail="Unknown mode.")
-    if not jobs.valid_template(template):
-        raise HTTPException(status_code=400, detail="That brand kit no longer exists. Pick another one.")
-    if language not in SPEECH_LANGUAGES:
-        raise HTTPException(status_code=400, detail="Unknown language.")
     if pdf is not None and not pdf.filename:
         pdf = None
     if pdf is not None and Path(pdf.filename or "").suffix.lower() != ".pdf":
@@ -183,12 +175,11 @@ async def create_job(
                                  else broll.label_from_filename(p.filename))}
                       for i, p in enumerate(broll_photos)],
         }
-    return jobs.create_job(job_id, name, template, pdf.filename if pdf else "", main.filename, captions, mode, cut_silences, sfx,
-                           th_options=th_options, language=language or None)
+    return jobs.create_job(job_id, name, pdf.filename if pdf else "", main.filename, captions, mode, cut_silences,
+                           th_options=th_options)
 
 
 MUSIC_EXTS = {".mp3", ".wav", ".m4a", ".aac", ".ogg"}
-SPEECH_LANGUAGES = ("", "auto", "id", "en")
 
 
 def _check_image(path: Path, filename: str) -> None:
@@ -245,8 +236,8 @@ async def _create_tour(title: str, photos: list[UploadFile], music: UploadFile |
     shots = tour.clean_shots(opts.get("shots"), len(names))
     tour_input = {"photos": names, "shots": shots, "settings": settings, "music_file": music_file}
     name = title.strip()[:120] or "Property tour"
-    return jobs.create_job(job_id, name, "modern", "", photos[0].filename, False, "property_tour", False,
-                           settings["sfx"], tour_input=tour_input)
+    return jobs.create_job(job_id, name, "", photos[0].filename, False, "property_tour", False,
+                           tour_input=tour_input)
 
 
 @router.get("/tour/options")
@@ -339,7 +330,6 @@ def get_plan(job_id: str):
         "beats": [{"start": round(b["start"], 2), "end": round(b["end"], 2), "text": b["text"]} for b in data["beats"]],
         "scenes": data["scenes"],
         "look": data["look"],
-        "templates": jobs.template_names(),
         "mode": data["mode"],
         # B-roll photos of a talking-head video (for the scene editor's photo picker).
         "photos": [{"url": f"/media/{job_id}/{p['file']}", "label": p.get("label", "")} for p in data["photos"]],
@@ -396,8 +386,7 @@ def _run_proposal(job_id: str, instruction: str) -> None:
     try:
         data = jobs.plan_data(job_id)
         result = revise.propose(instruction, data["beats"], data["scenes"], data["look"], data["pdf_data"],
-                                data["language"], jobs.template_names(), data["mode"],
-                                jobs.template_labels())
+                                data["language"], data["mode"])
         state = {"status": "ready", **result}
     except Exception as exc:  # noqa: BLE001
         state = {"status": "failed", "error": str(exc)[:500], "instruction": instruction}
@@ -442,7 +431,6 @@ def discard_revision(job_id: str):
 class VersionRequest(BaseModel):
     from_proposal: bool = False
     scenes: list[dict] | None = None
-    template: str | None = None
     captions: bool | None = None
     note: str = ""
 
@@ -457,22 +445,15 @@ def create_version(job_id: str, body: VersionRequest):
             prop = _get_proposal(job_id)
         if not prop or prop.get("status") != "ready":
             raise HTTPException(status_code=409, detail="There is no prepared revision to apply.")
-        scenes, template, captions, note = prop["scenes"], prop["template"], prop["captions"], prop["instruction"]
+        scenes, captions, note = prop["scenes"], prop["captions"], prop["instruction"]
     else:
         if body.scenes is None or len(body.scenes) != len(data["beats"]):
             raise HTTPException(status_code=400, detail="The scene list does not match this video.")
         scenes = revise.clean_scenes(body.scenes, data["beats"], [], data["mode"], original=data["scenes"])
-        template = body.template or data["look"]["template"]
         captions = data["look"]["captions"] if body.captions is None else body.captions
         note = body.note or "Manual edit"
-    if not jobs.valid_template(template):
-        if template != data["look"]["template"]:
-            raise HTTPException(status_code=400, detail="That brand kit no longer exists. Pick another one.")
-        # The video's own kit was deleted (or it used a removed reference style): keep editing it
-        # with the default kit instead of refusing every change.
-        template = jobs.fallback_template()
     try:
-        job = jobs.queue_revision(job_id, scenes, template, captions, note)
+        job = jobs.queue_revision(job_id, scenes, captions, note)
     except RuntimeError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     with _proposal_lock:

@@ -31,7 +31,6 @@ DEFAULT_SETTINGS = {
     "letterbox": False,
     "music": "builtin:warm-ambient",
     "music_volume": 0.7,
-    "sfx": True,
     "title": "",
     "subtitle": "",
     "outro": "",
@@ -66,7 +65,7 @@ def clean_settings(raw: dict | None, has_music_upload: bool = False) -> dict:
     s["transition"] = raw.get("transition") if raw.get("transition") in TRANSITIONS else s["transition"]
     s["transition_seconds"] = _num(raw.get("transition_seconds"), 0.6, 0.2, 1.5)
     s["look"] = raw.get("look") if raw.get("look") in LOOKS else s["look"]
-    for key in ("grain", "letterbox", "sfx"):
+    for key in ("grain", "letterbox"):
         if key in raw:
             s[key] = bool(raw[key])
     music = str(raw.get("music") or s["music"])
@@ -221,7 +220,6 @@ def build_props(shots: list[dict], photos: list[dict], settings: dict, fmt: str,
         "grain": settings["grain"],
         "letterbox": settings["letterbox"],
         "music": music,
-        "sfx": settings["sfx"],
         "title": settings["title"],
         "subtitle": settings["subtitle"],
         "outro": settings["outro"],

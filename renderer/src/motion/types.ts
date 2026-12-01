@@ -1,4 +1,3 @@
-import type { BrandLook } from "../themes";
 import type { TemplateName, WordData } from "../types";
 
 export type SceneType =
@@ -43,13 +42,9 @@ export type MotionProps = {
   fps: number;
   durationInFrames: number;
   template: TemplateName;
-  /** Brand kit look; overrides template when present. */
-  brand?: BrandLook | null;
   locale: string;
   audioSrc: string | null;
   showCaptions: boolean;
-  /** Sound effects (whoosh on scene changes, pop on accents). */
-  sfx?: boolean;
   scenes: MotionScene[];
   words: WordData[];
 };

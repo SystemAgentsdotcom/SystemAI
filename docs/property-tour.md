@@ -24,7 +24,7 @@ rendered as a new version. Earlier versions can still be used again.
 | AI depth | The **MiDaS v2.1 small** model estimates which parts of the photo are near and far (about 0.2–0.6 s per photo on the CPU) | `backend/app/services/depth.py` |
 | Camera moves | Push in, pull out, pan, tilt, orbit, crane up, diagonal glide. Auto adapts to the photo's shape and avoids the same move twice in a row | `tour.py` (`auto_move`) |
 | Render | WebGL: every pixel is shifted according to its depth (2.5D parallax + dolly), plus colour grade, vignette and film grain | `renderer/src/tour/` |
-| Transitions | Crossfade, whip pan (with motion blur and a whoosh sound), dip to black, zoom through, cut | `PropertyTour.tsx` |
+| Transitions | Crossfade, whip pan (with motion blur), dip to black, zoom through, cut | `PropertyTour.tsx` |
 | Music | 3 built-in tracks made for this project (free for commercial use), or upload your own. Automatic fade in/out | `scripts/make_music.py` |
 
 Without the depth model (for example when the download fails), the tour is still made with plain 2D camera moves.

@@ -33,7 +33,7 @@ def test_download_works_with_cookie(signed_in):
     job_id = jobs.new_job_id()
     d = jobs.job_dir(job_id)
     d.mkdir(parents=True)
-    jobs.create_job(job_id, "Clip", "modern", "", "a.mp3")
+    jobs.create_job(job_id, "Clip", "", "a.mp3")
     (d / "video_v1.mp4").write_bytes(b"mp4")
     jobs._update(job_id, status="done", current_version=1)
     r = signed_in.get(f"/api/jobs/{job_id}/download")
@@ -43,7 +43,7 @@ def test_download_works_with_cookie(signed_in):
 def test_renderer_urls_carry_internal_token():
     beats = [{"start": 0.0, "end": 2.0, "text": "hello"}]
     scenes = [{"type": "kinetic", "headline": "hello"}]
-    props = build_props("abc", "modern", beats, scenes, [], 2.0, "en", True)
+    props = build_props("abc", beats, scenes, [], 2.0, "en", True)
     assert "internal=" in props["audioSrc"]
 
 
@@ -65,7 +65,7 @@ def test_cleanup_deletes_only_old_finished_jobs():
     old_id, new_id, busy_id = jobs.new_job_id(), jobs.new_job_id(), jobs.new_job_id()
     for job_id in (old_id, new_id, busy_id):
         jobs.job_dir(job_id).mkdir(parents=True)
-        jobs.create_job(job_id, "x", "modern", "", "a.mp3")
+        jobs.create_job(job_id, "x", "", "a.mp3")
     jobs._update(old_id, status="done")
     jobs._update(new_id, status="done")
     jobs._update(busy_id, status="processing")
@@ -111,7 +111,7 @@ def test_originals_are_removed_after_the_first_version(tmp_path, monkeypatch):
     d.mkdir(parents=True)
     for name in ("input_video.mp4", "input_broll_0.jpg", "proxy.mp4", "broll_0.jpg", "input_music.mp3"):
         (d / name).write_bytes(b"x")
-    jobs.create_job(job_id, "T", "modern", "", "v.mp4", mode="talking_head", th_options={"broll": []})
+    jobs.create_job(job_id, "T", "", "v.mp4", mode="talking_head", th_options={"broll": []})
     monkeypatch.setattr(jobs, "_process_mode", lambda jid: jobs._update(jid, status="done"))
     jobs._process(job_id)
     left = sorted(p.name for p in d.iterdir())
@@ -124,7 +124,7 @@ def test_failed_first_version_keeps_originals(monkeypatch):
     d = jobs.job_dir(job_id)
     d.mkdir(parents=True)
     (d / "input_audio.mp3").write_bytes(b"x")
-    jobs.create_job(job_id, "T", "modern", "", "a.mp3")
+    jobs.create_job(job_id, "T", "", "a.mp3")
 
     def boom(jid):
         raise RuntimeError("render failed")
@@ -139,18 +139,17 @@ def test_failed_first_version_keeps_originals(monkeypatch):
 def test_double_click_queues_one_revision(monkeypatch):
     job_id = jobs.new_job_id()
     jobs.job_dir(job_id).mkdir(parents=True)
-    jobs.create_job(job_id, "T", "modern", "", "a.mp3")
+    jobs.create_job(job_id, "T", "", "a.mp3")
     jobs._update(job_id, status="done")
-    jobs.queue_revision(job_id, [], "modern", True, "a")
+    jobs.queue_revision(job_id, [], True, "a")
     try:
-        jobs.queue_revision(job_id, [], "modern", True, "b")
+        jobs.queue_revision(job_id, [], True, "b")
         raise AssertionError("second revision was queued")
     except RuntimeError:
         pass
 
 
-def test_language_is_validated(signed_in):
-    r = signed_in.post("/api/jobs", data={"mode": "voiceover", "language": "fr"}, files={"audio": ("a.mp3", b"ID3")})
-    assert r.status_code == 400
-    r = signed_in.post("/api/jobs", data={"mode": "voiceover", "language": "en"}, files={"audio": ("a.mp3", b"ID3")})
-    assert r.status_code == 201 and jobs.get_job(r.json()["id"])["speech_language"] == "en"
+
+def test_new_jobs_use_the_built_in_theme(signed_in):
+    r = signed_in.post("/api/jobs", data={"mode": "voiceover"}, files={"audio": ("a.mp3", b"ID3")})
+    assert r.status_code == 201 and jobs.get_job(r.json()["id"])["template"] == "modern"

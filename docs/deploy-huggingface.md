@@ -30,7 +30,7 @@ On the Space page → **Settings** → **Variables and secrets** → **New secre
 
 Optional, as a normal **Variable**:
 - `WHISPER_LANGUAGE`: `en` (English) by default. Set `id`, `es`, … if your narration is almost always in
-  another language; each video can still pick its own language.
+  another language, or `auto` to detect it.
 
 ## 4. Create a token for uploading the code
 1. Open https://huggingface.co/settings/tokens → **Create new token**

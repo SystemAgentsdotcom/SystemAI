@@ -15,8 +15,8 @@ import traceback
 import uuid
 from pathlib import Path
 
-from app.config import JOB_RETENTION_DAYS, JOBS_DIR, MAX_PAGES
-from app.services import brands, broll, checks, cuts, depth, face, media, tour
+from app.config import JOB_RETENTION_DAYS, JOBS_DIR, MAX_PAGES, THEME
+from app.services import broll, checks, cuts, depth, face, media, tour
 from app.services.beats import make_beats
 from app.services.pdf_data import extract_data
 from app.services.planner import plan_scenes, plan_talking_head
@@ -92,30 +92,11 @@ def new_job_id() -> str:
     return uuid.uuid4().hex
 
 
-def valid_template(template: str) -> bool:
-    """A job's template is the id of a brand kit."""
-    return brands.get(template) is not None
-
-
-def template_names() -> list[str]:
-    return [b["id"] for b in brands.list_brands()]
-
-
-def template_labels() -> dict[str, str]:
-    return {b["id"]: b["name"] for b in brands.list_brands()}
-
-
-def fallback_template() -> str:
-    """Brand kit for a video whose kit was deleted (or made with a removed reference style)."""
-    names = template_names()
-    return "modern" if "modern" in names else (names[0] if names else "modern")
-
-
 # ---------- public API ----------
 
-def create_job(job_id: str, title: str, template: str, pdf_name: str, audio_name: str, captions: bool = True,
-               mode: str = "voiceover", cut_silences: bool = True, sfx: bool = True, tour_input: dict | None = None,
-               th_options: dict | None = None, language: str | None = None) -> dict:
+def create_job(job_id: str, title: str, pdf_name: str, audio_name: str, captions: bool = True,
+               mode: str = "voiceover", cut_silences: bool = True, tour_input: dict | None = None,
+               th_options: dict | None = None) -> dict:
     """mode: "voiceover" (audio → motion graphics), "talking_head" (speaker footage + overlays) or
     "property_tour" (listing photos → cinematic tour; tour_input = {photos, shots, settings}).
     For talking-head jobs audio_name is the uploaded video's file name."""
@@ -125,9 +106,8 @@ def create_job(job_id: str, title: str, template: str, pdf_name: str, audio_name
         "title": title,
         "mode": mode,
         "cut_silences": cut_silences,
-        "sfx": sfx,
         "seconds_removed": None,
-        "template": template,
+        "template": THEME,
         "captions": captions,
         "status": "queued",
         "stage": "Waiting in queue",
@@ -146,8 +126,6 @@ def create_job(job_id: str, title: str, template: str, pdf_name: str, audio_name
         "versions": [],
         "current_version": None,
         "pending_render": None,
-        # Spoken language chosen on upload ("id", "en", "auto"); None = the server setting.
-        "speech_language": language,
     }
     if tour_input is not None:
         job["tour_input"] = tour_input
@@ -242,8 +220,8 @@ def queue_tour_revision(job_id: str, shots: list[dict], settings: dict, note: st
     return _queue_render(job_id, {"shots": shots, "settings": settings, "note": note[:300]})
 
 
-def queue_revision(job_id: str, scenes: list[dict], template: str, captions: bool, note: str) -> dict:
-    return _queue_render(job_id, {"scenes": scenes, "template": template, "captions": captions, "note": note[:300]})
+def queue_revision(job_id: str, scenes: list[dict], captions: bool, note: str) -> dict:
+    return _queue_render(job_id, {"scenes": scenes, "template": THEME, "captions": captions, "note": note[:300]})
 
 
 def restore_version(job_id: str, number: int) -> dict | None:
@@ -268,19 +246,17 @@ def _render_version(job_id: str, scenes: list[dict], template: str, captions: bo
     words = json.loads((d / "transcript.json").read_text(encoding="utf-8"))
     number = max([v["number"] for v in job["versions"]], default=0) + 1
     write_json({"scenes": scenes, "template": template, "captions": captions, "note": note}, d / f"scenes_v{number}.json")
-    base, brand = brands.render_look(template)
     th = job.get("mode") == "talking_head"
     if th:
         opts = job.get("th_options") or {}
         music = {"src": opts["music"], "volume": opts.get("music_volume", 0.5)} if opts.get("music", "none") != "none" else None
         photos = [{"src": internal_media_url(job_id, p["file"]), "aspect": round(p["width"] / max(1, p["height"]), 4),
                    "label": p.get("label", "")} for p in plan.get("photos") or []]
-        props = build_th_props(job_id, base, plan["beats"], scenes, words, job["duration_seconds"], job.get("language"),
-                               captions, brand=brand, face_y=plan.get("face_y", 0.36), sfx=job.get("sfx", True),
-                               photos=photos, music=music)
+        props = build_th_props(job_id, plan["beats"], scenes, words, job["duration_seconds"], job.get("language"),
+                               captions, face_y=plan.get("face_y", 0.36), photos=photos, music=music)
     else:
-        props = build_props(job_id, base, plan["beats"], scenes, words, job["duration_seconds"], job.get("language"),
-                            captions, brand=brand, sfx=job.get("sfx", True))
+        props = build_props(job_id, plan["beats"], scenes, words, job["duration_seconds"], job.get("language"),
+                            captions)
     write_json(props, d / f"props_v{number}.json")
     out = d / f"video_v{number}.mp4"
     out.unlink(missing_ok=True)
@@ -333,7 +309,7 @@ def _process_talking_head(job_id: str) -> None:
     media.speech_wav(src, speech)
 
     step("transcribe")
-    words, language = transcribe(speech, info["duration"], lambda f: step("transcribe", f), job.get("speech_language"),
+    words, language = transcribe(speech, info["duration"], lambda f: step("transcribe", f),
                                  verbatim=opts.get("remove_stumbles", False))
     quiet = media.find_silences(speech) if job.get("cut_silences", True) else None
     speech.unlink(missing_ok=True)
@@ -480,7 +456,7 @@ def _process_mode(job_id: str) -> None:
     _update(job_id, duration_seconds=round(duration, 2))
 
     _step(job_id, "transcribe")
-    words, language = transcribe(speech, duration, lambda f: _step(job_id, "transcribe", f), job.get("speech_language"))
+    words, language = transcribe(speech, duration, lambda f: _step(job_id, "transcribe", f))
     speech.unlink(missing_ok=True)
     (d / "transcript.json").write_text(json.dumps(words, ensure_ascii=False), encoding="utf-8")
     _update(job_id, language=language)

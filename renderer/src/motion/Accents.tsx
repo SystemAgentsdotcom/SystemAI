@@ -1,24 +1,9 @@
 import React from "react";
-import { Audio, interpolate, Sequence, staticFile, useCurrentFrame } from "remotion";
+import { interpolate, useCurrentFrame } from "remotion";
 import type { Theme } from "../themes";
 import { DrawIcon } from "./icons";
 import type { Accent } from "./types";
 import { CLAMP, EASE } from "./util";
-
-/** Sound effects synthesised by scripts/make_sfx.py (renderer/public/sfx). */
-export const SFX = {
-  whoosh: "sfx/whoosh.wav",
-  swish: "sfx/swish.wav",
-  pop: "sfx/pop.wav",
-  tick: "sfx/tick.wav",
-} as const;
-
-/** One sound effect starting at a global frame. */
-export const Sfx: React.FC<{ at: number; sound: keyof typeof SFX; volume: number }> = ({ at, sound, volume }) => (
-  <Sequence from={Math.max(0, Math.round(at))} durationInFrames={30} name={`sfx ${sound}`} layout="none">
-    <Audio src={staticFile(SFX[sound])} volume={volume} />
-  </Sequence>
-);
 
 const lum = (hex: string) => {
   const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());

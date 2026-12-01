@@ -19,7 +19,6 @@ const FALLBACK_SETTINGS: TourSettings = {
   letterbox: false,
   music: "builtin:warm-ambient",
   music_volume: 0.7,
-  sfx: true,
   title: "",
   subtitle: "",
   outro: "",
@@ -227,7 +226,6 @@ export function TourSettingsPanel({
       <div className="grid gap-2 sm:grid-cols-2">
         {([
           ["grain", "Film grain", "Subtle texture, less “digital”", true],
-          ["sfx", "Whoosh sound", "On whip-pan transitions", settings.transition === "whip"],
           ["letterbox", "Cinema bars", "2.39:1 bars on horizontal video", settings.formats.includes("horizontal")],
         ] as const).filter(([, , , show]) => show).map(([k, name, desc]) => (
           <label key={k} className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-line px-3 py-2.5">

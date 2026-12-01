@@ -43,7 +43,6 @@ export type TourProps = {
   grain: boolean;
   letterbox: boolean;
   music: { src: string; volume: number } | null;
-  sfx: boolean;
   title: string;
   subtitle: string;
   outro: string;

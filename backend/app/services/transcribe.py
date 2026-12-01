@@ -44,12 +44,12 @@ VERBATIM_PROMPTS = {
 
 
 def transcribe(audio_16k: Path, duration: float, on_progress: Callable[[float], None] | None = None,
-               language: str | None = None, verbatim: bool = False) -> tuple[list[dict], str]:
+               verbatim: bool = False) -> tuple[list[dict], str]:
     """Takes a 16 kHz mono WAV. Returns ([{text, start, end}], detected_language).
-    language: "id", "en"… for this video, "auto" to detect, None = the server setting (WHISPER_LANGUAGE).
+    The spoken language is the server setting (WHISPER_LANGUAGE; None = detect it).
     verbatim=True also writes down filler sounds (for removing them from talking-head footage)."""
     model = get_model()
-    lang = None if language == "auto" else (language or WHISPER_LANGUAGE)
+    lang = WHISPER_LANGUAGE
     segments, info = model.transcribe(
         _load_wav_16k(audio_16k),
         language=lang,

@@ -57,7 +57,6 @@ CHANGE_SCHEMA = {
                 "required": ["scene"],
             },
         },
-        "template": {"type": "string"},
         "captions": {"type": "boolean"},
     },
     "required": ["changes"],
@@ -73,7 +72,6 @@ bar_chart (items 2-6 {{label, value}}), line_chart (items 3-8 in time order), do
 list (2-4 items with label only), icon (icon + headline), quote (a sentence), outro (closing title).
 Icons: {icons}
 {accents}
-Looks (template): {templates}
 
 PDF DATA (may be used for numbers):
 {data}
@@ -83,7 +81,7 @@ USER REQUEST: {instruction}
 Rules:
 - Return ONLY the scenes that must change: "scene" = its number, plus only the fields that change.
 - When changing to a chart, give "items" with real numbers (from the narration, the PDF data or the request).
-- Set "template" only if the user asks to change the overall look/colours; set "captions" only if they ask to turn subtitles on or off.
+- Set "captions" only if the user asks to turn subtitles on or off.
 - Do not change anything the user did not ask for. Keep texts short. Write texts in {language}.
 """
 
@@ -124,8 +122,7 @@ def _scene_line(i: int, beat: dict, scene: dict) -> str:
     return f"{i + 1}. [{_fmt_time(beat['start'])}-{_fmt_time(beat['end'])}] narration: \"{beat['text']}\" | {json.dumps(fields, ensure_ascii=False)}"
 
 
-def describe_changes(old: list[dict], new: list[dict], old_look: dict, new_look: dict,
-                     labels: dict[str, str] | None = None) -> list[str]:
+def describe_changes(old: list[dict], new: list[dict], old_look: dict, new_look: dict) -> list[str]:
     lines = []
     for i, (a, b) in enumerate(zip(old, new)):
         parts = []
@@ -150,9 +147,6 @@ def describe_changes(old: list[dict], new: list[dict], old_look: dict, new_look:
             parts.append(f"icon → {b['icon']}")
         if parts:
             lines.append(f"Scene {i + 1}: " + "; ".join(parts))
-    if old_look.get("template") != new_look.get("template"):
-        name = (labels or {}).get
-        lines.append(f"Look: {name(old_look.get('template'), old_look.get('template'))} → {name(new_look.get('template'), new_look.get('template'))}")
     if old_look.get("captions") != new_look.get("captions"):
         lines.append("Subtitles: " + ("on" if new_look.get("captions") else "off"))
     return lines
@@ -177,8 +171,7 @@ def clean_scenes(raw_scenes: list[dict], beats: list[dict], extra_numbers: list[
 
 
 def propose(instruction: str, beats: list[dict], scenes: list[dict], look: dict, pdf_data: dict | None,
-            language: str | None, templates: list[str], mode: str = "voiceover",
-            labels: dict[str, str] | None = None) -> dict:
+            language: str | None, mode: str = "voiceover") -> dict:
     """Returns {scenes, template, captions, changes: [str]} without changing anything yet."""
     if not ollama_available():
         raise RuntimeError("The local AI (Ollama) is not running, so written revisions are unavailable. Use the scene editor instead.")
@@ -186,7 +179,6 @@ def propose(instruction: str, beats: list[dict], scenes: list[dict], look: dict,
         scenes="\n".join(_scene_line(i, b, s) for i, (b, s) in enumerate(zip(beats, scenes))),
         icons=ICON_HELP,
         accents=ACCENT_RULES.format(icon_help=ICON_HELP),
-        templates=", ".join(f"{t} ({labels[t]})" if labels and t in labels else t for t in templates),
         data=data_as_prompt(pdf_data),
         instruction=instruction.strip(),
         hints=time_hints(instruction, beats),
@@ -211,8 +203,6 @@ def propose(instruction: str, beats: list[dict], scenes: list[dict], look: dict,
     new_scenes = clean_scenes(new_scenes, beats, known, mode, original=scenes)
 
     new_look = dict(look)
-    if result.get("template") in templates:
-        new_look["template"] = result["template"]
     if isinstance(result.get("captions"), bool) and re.search(r"subtit|caption|teks bawah", instruction, re.I):
         new_look["captions"] = result["captions"]
     return {
@@ -220,5 +210,5 @@ def propose(instruction: str, beats: list[dict], scenes: list[dict], look: dict,
         "scenes": new_scenes,
         "template": new_look["template"],
         "captions": new_look["captions"],
-        "changes": describe_changes(scenes, new_scenes, look, new_look, labels),
+        "changes": describe_changes(scenes, new_scenes, look, new_look),
     }
