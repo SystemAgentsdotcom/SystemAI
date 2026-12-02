@@ -48,8 +48,9 @@ Scene planning and the quick changes use a **free cloud AI** when a key is set i
 
 `AI_MODEL` picks another model of the same provider; `AI_PROVIDER=custom` with `AI_BASE_URL` + `AI_API_KEY`
 works with any OpenAI-compatible service (including paid ones later). Free tiers have daily limits and Google
-may use free-tier prompts to improve its products. When the cloud AI fails (limit reached, outage) the local
-Ollama model is used, and without that the rule-based planner, so a video is always made.
+may use free-tier prompts to improve its products. When a model is busy (HTTP 429/503) the provider's lighter free models are tried next
+(`gemini-flash-lite-latest`, `gemini-2.5-flash`; add more with `AI_FALLBACK_MODELS`), then any other provider
+whose key is also set. Only when all of them fail is the local Ollama model used (slow on a CPU), and without that the rule-based planner, so a video is always made.
 `/api/health` shows which AI is active (`planner_model`).
 
 ## How it works
