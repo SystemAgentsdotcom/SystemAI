@@ -198,3 +198,23 @@ def test_one_click_style_change_queues_a_render(signed_in, monkeypatch):
     assert signed_in.post(f"/api/jobs/{job_id}/versions", json={"template": "nope"}).status_code == 400
     r = signed_in.post(f"/api/jobs/{job_id}/versions", json={"captions": False})
     assert r.status_code == 202 and queued["item"][2]["captions"] is False and queued["item"][2]["note"] == "Subtitles off"
+
+
+def test_busy_model_hands_over_to_a_backup(monkeypatch):
+    _use_cloud(monkeypatch, "gemini")
+    monkeypatch.setattr(llm.time, "sleep", lambda s: None)
+    monkeypatch.setenv("GROQ_API_KEY", "groq-key")
+    tried = []
+
+    def fake_post(url, key, payload, timeout):
+        tried.append(payload["model"])
+        if payload["model"] == "gemini-flash-latest":
+            raise urllib.error.HTTPError(url, 503, "busy", {}, io.BytesIO(b"high demand"))
+        return {"choices": [{"message": {"content": '{"ok": 1}'}}]}
+
+    monkeypatch.setattr(llm, "_post", fake_post)
+    answer, model = llm.call_json("x", {})
+    assert answer == {"ok": 1} and model == "gemini:gemini-flash-lite-latest"
+    assert tried == ["gemini-flash-latest"] * 3 + ["gemini-flash-lite-latest"]
+    labels = [t["label"] for t in llm._targets()]
+    assert labels[0] == "gemini:gemini-flash-latest" and labels[-1] == "groq:openai/gpt-oss-120b"

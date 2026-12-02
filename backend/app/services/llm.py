@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import time
 import urllib.error
@@ -22,25 +23,50 @@ from app.config import AI_API_KEY, AI_BASE_URL, AI_MODEL, AI_PROVIDER, OLLAMA_MO
 
 log = logging.getLogger("llm")
 
+# backups = other free models of the same provider, tried when the main one is busy (HTTP 429/503).
 PROVIDERS = {
-    "gemini": {"base_url": "https://generativelanguage.googleapis.com/v1beta/openai", "model": "gemini-flash-latest", "name": "Google Gemini"},
-    "groq": {"base_url": "https://api.groq.com/openai/v1", "model": "openai/gpt-oss-120b", "name": "Groq"},
-    "openrouter": {"base_url": "https://openrouter.ai/api/v1", "model": "openrouter/free", "name": "OpenRouter"},
-    "openai": {"base_url": "https://api.openai.com/v1", "model": "gpt-4.1-mini", "name": "OpenAI"},
-    "custom": {"base_url": "", "model": "", "name": "Custom"},
+    "gemini": {"base_url": "https://generativelanguage.googleapis.com/v1beta/openai", "model": "gemini-flash-latest",
+               "backups": ["gemini-flash-lite-latest", "gemini-2.5-flash"], "name": "Google Gemini", "key": "GEMINI_API_KEY"},
+    "groq": {"base_url": "https://api.groq.com/openai/v1", "model": "openai/gpt-oss-120b",
+             "backups": ["llama-3.3-70b-versatile"], "name": "Groq", "key": "GROQ_API_KEY"},
+    "openrouter": {"base_url": "https://openrouter.ai/api/v1", "model": "openrouter/free", "backups": [],
+                   "name": "OpenRouter", "key": "OPENROUTER_API_KEY"},
+    "openai": {"base_url": "https://api.openai.com/v1", "model": "gpt-4.1-mini", "backups": [], "name": "OpenAI",
+               "key": "OPENAI_API_KEY"},
+    "custom": {"base_url": "", "model": "", "backups": [], "name": "Custom", "key": ""},
 }
+# Extra models to try after the main one, comma separated (e.g. "gemini-2.5-flash-lite").
+AI_FALLBACK_MODELS = [m.strip() for m in os.getenv("AI_FALLBACK_MODELS", "").split(",") if m.strip()]
+
+
+def _targets() -> list[dict]:
+    """Every cloud model to try, in order: the configured model, its backups, then the main model of any
+    other provider whose free key is also set. Each: {provider, base_url, model, key, label}."""
+    if AI_PROVIDER == "ollama" or not AI_API_KEY:
+        return []
+    p = PROVIDERS.get(AI_PROVIDER, PROVIDERS["custom"])
+    base = (AI_BASE_URL or p["base_url"]).rstrip("/")
+    main = AI_MODEL or p["model"]
+    if not base or not main:
+        return []
+    out, seen = [], set()
+    for model in [main, *AI_FALLBACK_MODELS, *(p["backups"] if not AI_BASE_URL else [])]:
+        if model not in seen:
+            seen.add(model)
+            out.append({"provider": AI_PROVIDER, "base_url": base, "model": model, "key": AI_API_KEY,
+                        "label": f"{AI_PROVIDER}:{model}"})
+    for name, other in PROVIDERS.items():
+        key = os.getenv(other["key"], "").strip() if other["key"] else ""
+        if name != AI_PROVIDER and key:
+            out.append({"provider": name, "base_url": other["base_url"], "model": other["model"], "key": key,
+                        "label": f"{name}:{other['model']}"})
+    return out
 
 
 def _cloud() -> dict | None:
-    """The configured cloud provider: {base_url, model, key, label}, or None."""
-    if AI_PROVIDER == "ollama" or not AI_API_KEY:
-        return None
-    p = PROVIDERS.get(AI_PROVIDER, PROVIDERS["custom"])
-    base = (AI_BASE_URL or p["base_url"]).rstrip("/")
-    model = AI_MODEL or p["model"]
-    if not base or not model:
-        return None
-    return {"base_url": base, "model": model, "key": AI_API_KEY, "label": f"{AI_PROVIDER}:{model}"}
+    """The first (main) cloud model, or None."""
+    t = _targets()
+    return t[0] if t else None
 
 
 # ---------- Ollama (local)
@@ -102,9 +128,13 @@ def _post(url: str, key: str, payload: dict, timeout: int) -> dict:
         return json.loads(resp.read())
 
 
+class Busy(RuntimeError):
+    """The model is overloaded or out of free quota right now: try another one."""
+
+
 def call_cloud(prompt: str, schema: dict, temperature: float = 0.5, images: list[str] | None = None,
-               timeout: int = 300, retries: int = 4) -> dict:
-    c = _cloud()
+               timeout: int = 300, retries: int = 3, target: dict | None = None) -> dict:
+    c = target or _cloud()
     if c is None:
         raise RuntimeError("No cloud AI configured")
     content: list | str = prompt
@@ -116,11 +146,12 @@ def call_cloud(prompt: str, schema: dict, temperature: float = 0.5, images: list
     payload = {"model": c["model"], "temperature": temperature,
                "messages": [{"role": "system", "content": system}, {"role": "user", "content": content}],
                "response_format": {"type": "json_object"}}
-    if AI_PROVIDER == "gemini":
+    if c.get("provider", AI_PROVIDER) == "gemini":
         payload["reasoning_effort"] = "low"  # scene planning needs little "thinking"; keeps it fast
     url = c["base_url"] + "/chat/completions"
     last: Exception | None = None
-    for attempt in range(retries):
+    busy_waits = 0
+    for _ in range(retries + 2):
         try:
             data = _post(url, c["key"], payload, timeout)
             return parse_json(data["choices"][0]["message"]["content"])
@@ -131,13 +162,18 @@ def call_cloud(prompt: str, schema: dict, temperature: float = 0.5, images: list
                 # Some models reject these options; the schema in the prompt is enough.
                 payload.pop("reasoning_effort" if "reasoning_effort" in payload else "response_format")
                 continue
-            if e.code in (429, 500, 502, 503, 504) and attempt < retries - 1:
-                time.sleep(min(30, 4 * 2 ** attempt))
-                continue
+            if e.code in (429, 500, 502, 503, 504):
+                if busy_waits < retries - 1:
+                    busy_waits += 1
+                    time.sleep(3 * busy_waits)  # short waits; a busy model is better skipped than waited for
+                    continue
+                raise Busy(f"{c['label']} is busy (HTTP {e.code})") from e
             raise RuntimeError(f"{c['label']} returned HTTP {e.code}: {detail}") from e
         except (json.JSONDecodeError, ValueError, KeyError) as e:
             last = e  # malformed answer: ask again
             continue
+        except (urllib.error.URLError, TimeoutError) as e:
+            raise Busy(f"{c['label']} could not be reached: {e}") from e
     raise RuntimeError(f"{c['label']} failed: {last}")
 
 
@@ -157,14 +193,17 @@ def label() -> str:
 
 def call_json(prompt: str, schema: dict, temperature: float = 0.5, images: list[str] | None = None) -> tuple[dict, str]:
     """Asks the best available AI for a JSON answer. Returns (answer, name of the model that answered).
-    Cloud first, then local Ollama. Raises when neither works."""
+    Every configured cloud model in turn (a busy one is skipped quickly), then local Ollama.
+    Raises when none works."""
     errors = []
-    if _cloud() is not None:
+    for t in _targets():
         try:
-            return call_cloud(prompt, schema, temperature, images), label()
+            return call_cloud(prompt, schema, temperature, images, target=t), t["label"]
         except Exception as e:  # noqa: BLE001
-            log.warning("Cloud AI failed, trying local AI: %s", e)
-            errors.append(str(e))
+            log.warning("Cloud AI %s failed: %s", t["label"], str(e)[:300])
+            errors.append(str(e)[:200])
+    if errors:
+        log.warning("All cloud AI models failed, trying the local AI")
     if ollama_available():
         return call_ollama(prompt, schema, images=images, temperature=temperature), f"ollama:{OLLAMA_MODEL}"
     raise RuntimeError("No AI available. " + " ".join(errors))
