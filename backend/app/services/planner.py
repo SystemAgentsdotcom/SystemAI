@@ -1,16 +1,17 @@
-"""Scene planner: a local LLM (Ollama) picks a motion-graphics scene for every narration beat.
+"""Scene planner: an AI (free cloud model or local Ollama, see llm.py) picks a motion-graphics scene
+for every narration beat, guided by the video type the user picked (presets.USES).
 
 Every scene is validated; numbers must come from the narration or the PDF, otherwise the scene is
-downgraded. If Ollama is unavailable, a rule-based planner is used instead.
+downgraded. If no AI is available, a rule-based planner is used instead.
 """
 from __future__ import annotations
 
 import json
 import logging
 import re
-import urllib.request
 
-from app.config import OLLAMA_MODEL, OLLAMA_URL
+from app.services import llm
+from app.services.llm import call_ollama, ollama_available, ollama_models  # noqa: F401  (re-exported)
 from app.services import icons as iconset
 from app.services.numbers import find_numbers, is_supported
 from app.services.pdf_data import data_as_prompt, data_numbers_text
@@ -110,7 +111,7 @@ Rules:
 - Write all text in {language}. Keep text short and punchy, no full sentences except quote.
 
 {accents}
-
+{brief}
 PDF DATA:
 {data}
 
@@ -138,37 +139,6 @@ KEYWORD_ICONS = [
     (r"sistem|proses|process|system|teknologi|technology", "gear"), (r"data|grafik|chart|statistik", "chart"),
     (r"energi|energy|listrik|power", "bolt"),
 ]
-
-
-def call_ollama(prompt: str, schema: dict, model: str = OLLAMA_MODEL, images: list[str] | None = None,
-                temperature: float = 0.5, timeout: int = 900) -> dict:
-    """Chat call with a JSON-schema constrained answer. images: base64 strings (vision models)."""
-    message: dict = {"role": "user", "content": prompt}
-    if images:
-        message["images"] = images
-    body = json.dumps({
-        "model": model,
-        "stream": False,
-        "think": False,
-        "format": schema,
-        "messages": [message],
-        "options": {"temperature": temperature, "num_ctx": 8192},
-    }).encode()
-    req = urllib.request.Request(f"{OLLAMA_URL}/api/chat", data=body, headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return json.loads(json.loads(resp.read())["message"]["content"])
-
-
-def ollama_models() -> list[str]:
-    try:
-        with urllib.request.urlopen(f"{OLLAMA_URL}/api/tags", timeout=3) as resp:
-            return [m["name"] for m in json.loads(resp.read()).get("models", [])]
-    except Exception:  # noqa: BLE001
-        return []
-
-
-def ollama_available(model: str = OLLAMA_MODEL) -> bool:
-    return any(n == model or n.startswith(model + ":") for n in ollama_models())
 
 
 def _short(text: str, words: int) -> str:
@@ -435,7 +405,11 @@ def language_name(language: str | None) -> str:
     return {"id": "Indonesian", "en": "English", "ms": "Malay"}.get(language or "", "the same language as the narration")
 
 
-def plan_scenes(beats: list[dict], pdf_data: dict | None, language: str | None) -> tuple[list[dict], str]:
+def _brief(brief: str) -> str:
+    return f"VIDEO TYPE: {brief}\n" if brief else ""
+
+
+def plan_scenes(beats: list[dict], pdf_data: dict | None, language: str | None, brief: str = "") -> tuple[list[dict], str]:
     """Returns (scenes aligned 1:1 with beats, planner name)."""
     n = len(beats)
     known = find_numbers(" ".join(b["text"] for b in beats) + " " + data_numbers_text(pdf_data))
@@ -443,23 +417,23 @@ def plan_scenes(beats: list[dict], pdf_data: dict | None, language: str | None) 
 
     raw_scenes: dict[int, dict] = {}
     planner = "rules"
-    if ollama_available():
+    if llm.available():
         prompt = PROMPT.format(
             language=lang,
+            brief=_brief(brief),
             icons=ICON_HELP,
             accents=MOTION_RULE,
             data=data_as_prompt(pdf_data),
             beats="\n".join(f"{i + 1}. ({b['end'] - b['start']:.1f}s) {b['text'] or '(music)'}" for i, b in enumerate(beats)),
         )
         try:
-            result = call_ollama(prompt, SCHEMA)
+            result, planner = llm.call_json(prompt, SCHEMA)
             for s in result.get("scenes", []):
                 idx = int(s.get("beat", 0)) - 1
                 if 0 <= idx < n and idx not in raw_scenes:
                     raw_scenes[idx] = s
-            planner = f"ollama:{OLLAMA_MODEL}"
         except Exception:  # noqa: BLE001
-            log.exception("Ollama planning failed, using rules")
+            log.exception("AI planning failed, using rules")
 
     scenes = []
     for i, beat in enumerate(beats):
@@ -549,7 +523,7 @@ Rules:
 - Vary layouts; never use split or cutaway two beats in a row.
 - Write texts in {language}; keep them very short.
 {accents}
-
+{brief}
 PDF DATA:
 {data}
 
@@ -694,30 +668,30 @@ def _balance_th(scenes: list[dict]) -> list[dict]:
     return scenes
 
 
-def plan_talking_head(beats: list[dict], pdf_data: dict | None, language: str | None) -> tuple[list[dict], str]:
+def plan_talking_head(beats: list[dict], pdf_data: dict | None, language: str | None, brief: str = "") -> tuple[list[dict], str]:
     """Returns (scenes with a layout per beat, planner name)."""
     n = len(beats)
     known = find_numbers(" ".join(b["text"] for b in beats) + " " + data_numbers_text(pdf_data))
     raw_scenes: dict[int, dict] = {}
     planner = "rules"
-    if ollama_available():
+    if llm.available():
         prompt = TH_PROMPT.format(
             max_cutaways=max(1, n // 8),
             language=language_name(language),
+            brief=_brief(brief),
             icons=ICON_HELP,
             accents=MOTION_RULE,
             data=data_as_prompt(pdf_data),
             beats="\n".join(f"{i + 1}. ({b['end'] - b['start']:.1f}s) {b['text'] or '(silence)'}" for i, b in enumerate(beats)),
         )
         try:
-            result = call_ollama(prompt, TH_SCHEMA)
+            result, planner = llm.call_json(prompt, TH_SCHEMA)
             for s in result.get("scenes", []):
                 idx = int(s.get("beat", 0)) - 1
                 if 0 <= idx < n and idx not in raw_scenes:
                     raw_scenes[idx] = s
-            planner = f"ollama:{OLLAMA_MODEL}"
         except Exception:  # noqa: BLE001
-            log.exception("Ollama talking-head planning failed, using rules")
+            log.exception("AI talking-head planning failed, using rules")
     scenes = []
     for i, beat in enumerate(beats):
         raw = raw_scenes.get(i) or _rule_th(i, n, beat)

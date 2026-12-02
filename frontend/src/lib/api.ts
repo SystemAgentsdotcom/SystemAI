@@ -43,7 +43,19 @@ export type Job = {
   outputs?: Partial<Record<TourFormat, string>> | null;
   /** Talking head: automatic check report of the current version. */
   checks?: Check[] | null;
+  /** The video type picked when it was made (see Presets.uses). */
+  use_case?: string;
+  /** Voice-over made from a typed script: the generated voice. */
+  tts_options?: { voice: string; speed: string } | null;
 };
+
+// ---------- ready-made choices (GET /api/presets) ----------
+
+export type StylePreset = { id: string; name: string; description: string; colors: [string, string, string, string]; light: boolean };
+export type UsePreset = { id: string; name: string; icon: string; description: string; style: string; caption_style: "word" | "phrase"; music: string | null };
+export type QuickAction = { id: string; label: string; icon: string; kind: "ai" | "captions"; modes: string[] };
+export type VoicePreset = { id: string; name: string; description: string };
+export type Presets = { styles: StylePreset[]; uses: UsePreset[]; quick_actions: QuickAction[]; voices: VoicePreset[] };
 
 // ---------- property tour ----------
 
@@ -211,6 +223,8 @@ export type Plan = {
 export type Proposal = {
   status: "none" | "thinking" | "ready" | "failed";
   instruction?: string;
+  /** Name of the one-click change that started it (empty for typed requests). */
+  label?: string;
   changes?: string[];
   template?: string;
   captions?: boolean;
@@ -221,6 +235,8 @@ export type Health = {
   status: string;
   password_required: boolean;
   planner_ai: boolean;
+  /** Which AI plans the scenes, e.g. "gemini:gemini-flash-latest", "ollama:qwen3:4b" or "rules". */
+  planner_model?: string;
   /** Finished videos are deleted this many days after their last change (0 = never). */
   retention_days?: number;
 };
@@ -408,6 +424,14 @@ export const api = {
 
   getPlan: (pw: string, id: string) => request<Plan>(`/api/jobs/${id}/plan`, pw),
   startRevision: (pw: string, id: string, instruction: string) => request<Proposal>(`/api/jobs/${id}/revise`, pw, json({ instruction })),
+  /** A one-click change (presets.quick_actions) or a new look for one scene (action "scene"). */
+  startQuickChange: (pw: string, id: string, action: string, scene?: number) =>
+    request<Proposal>(`/api/jobs/${id}/revise`, pw, json({ action, scene })),
+  /** Same scenes, another look and/or subtitles on/off: renders a new version right away. */
+  restyle: (pw: string, id: string, change: { template?: string; captions?: boolean }) =>
+    request<Job>(`/api/jobs/${id}/versions`, pw, json(change)),
+  presets: (pw: string) => request<Presets>("/api/presets", pw),
+  voicePreviewUrl: (voice: string) => `${API_BASE}/api/voices/${voice}/preview`,
   getRevision: (pw: string, id: string) => request<Proposal>(`/api/jobs/${id}/revise`, pw),
   discardRevision: (pw: string, id: string) => request<void>(`/api/jobs/${id}/revise`, pw, { method: "DELETE" }),
   applyRevision: (pw: string, id: string) => request<Job>(`/api/jobs/${id}/versions`, pw, json({ from_proposal: true })),

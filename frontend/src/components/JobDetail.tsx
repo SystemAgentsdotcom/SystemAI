@@ -5,6 +5,7 @@ import {
   ACCENT_NAMES, api, BROLL_MOVES, fmtTime, LAYOUT_NAMES, mediaUrl, MOTIONS, SCENE_TYPE_NAMES, SPLIT_TYPES,
   type Accent, type BrollMove, type Check, type Job, type Layout, type Motion, type Plan, type Proposal, type Scene, type SceneType,
 } from "@/lib/api";
+import { Icon, StylePicker, usePresets } from "./Choices";
 import { ProgressBar } from "./JobList";
 import TourEditor from "./TourEditor";
 
@@ -29,35 +30,179 @@ const NEEDS_VALUE: SceneType[] = ["stat", "donut"];
 
 const input = "w-full rounded-lg border border-line bg-surface-2 px-3 py-2 text-sm outline-none focus:border-accent";
 
-// ---------- Ask AI ----------
+// ---------- AI revision in progress (shared by Quick changes and Ask AI) ----------
 
-function AskAi({ job, password, plannerAi, onApplied }: { job: Job; password: string; plannerAi: boolean; onApplied: () => void }) {
-  const [text, setText] = useState("");
+function useProposal(jobId: string, password: string) {
   const [proposal, setProposal] = useState<Proposal>({ status: "none" });
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const locked = job.status !== "done";
-
   // Pick up a revision that was already being prepared…
   useEffect(() => {
     let alive = true;
-    api.getRevision(password, job.id).then(
+    api.getRevision(password, jobId).then(
       (p) => alive && setProposal(p),
       () => undefined,
     );
     return () => {
       alive = false;
     };
-  }, [job.id, password]);
-
+  }, [jobId, password]);
   // …and poll while the AI is thinking.
   useEffect(() => {
     if (proposal.status !== "thinking") return;
     const id = setInterval(() => {
-      api.getRevision(password, job.id).then(setProposal, () => undefined);
+      api.getRevision(password, jobId).then(setProposal, () => undefined);
     }, 3000);
     return () => clearInterval(id);
-  }, [proposal.status, job.id, password]);
+  }, [proposal.status, jobId, password]);
+  return [proposal, setProposal] as const;
+}
+
+function ProposalBox({ proposal, busy, onApply, onDiscard }: { proposal: Proposal; busy: boolean; onApply: () => void; onDiscard: () => void }) {
+  if (proposal.status === "thinking") {
+    return (
+      <div className="mt-4 flex items-center gap-3 rounded-xl border border-accent/40 bg-accent/10 p-4 text-sm">
+        <span className="size-4 shrink-0 animate-spin rounded-full border-2 border-accent border-t-transparent" />
+        <span>AI is working on <b>{proposal.label || "your request"}</b>… this takes about a minute.</span>
+      </div>
+    );
+  }
+  if (proposal.status === "failed") {
+    return (
+      <div className="mt-4 rounded-lg bg-danger/10 px-3 py-2 text-sm text-danger">
+        {proposal.error}
+        <button onClick={onDiscard} className="ml-2 underline">OK</button>
+      </div>
+    );
+  }
+  if (proposal.status !== "ready") return null;
+  return (
+    <div className="mt-4 rounded-xl border border-line bg-surface-2 p-4">
+      <p className="text-xs font-medium uppercase tracking-wide text-muted">{proposal.label ? `${proposal.label}: what will change` : "Proposed changes"}</p>
+      {proposal.changes && proposal.changes.length > 0 ? (
+        <ul className="mt-2 space-y-1.5 text-sm">
+          {proposal.changes.map((c, i) => <li key={i} className="flex gap-2"><span className="text-accent">•</span>{c}</li>)}
+        </ul>
+      ) : (
+        <p className="mt-2 text-sm text-muted">The AI did not find anything to change. Try another option.</p>
+      )}
+      <div className="mt-4 flex gap-2">
+        <button onClick={onApply} disabled={busy || !proposal.changes?.length} className="flex-1 rounded-lg bg-accent py-2 text-sm font-semibold hover:brightness-110 disabled:opacity-40">
+          Apply & render
+        </button>
+        <button onClick={onDiscard} className="rounded-lg border border-line px-4 py-2 text-sm hover:bg-surface">Discard</button>
+      </div>
+    </div>
+  );
+}
+
+// ---------- Quick changes (no typing) ----------
+
+function QuickChanges({ job, password, plannerAi, onChanged }: { job: Job; password: string; plannerAi: boolean; onChanged: () => void }) {
+  const presets = usePresets(password);
+  const [proposal, setProposal] = useProposal(job.id, password);
+  const [plan, setPlan] = useState<Plan | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const locked = job.status !== "done";
+  const thinking = proposal.status === "thinking";
+  const mode = job.mode ?? "voiceover";
+
+  useEffect(() => {
+    api.getPlan(password, job.id).then(setPlan, () => undefined);
+  }, [job.id, job.current_version, password]);
+
+  const run = async (fn: () => Promise<unknown>) => {
+    setError(null);
+    setBusy(true);
+    try {
+      await fn();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const quick = (action: string, scene?: number) => run(async () => setProposal(await api.startQuickChange(password, job.id, action, scene)));
+  const restyle = (change: { template?: string; captions?: boolean }) => run(async () => {
+    await api.restyle(password, job.id, change);
+    onChanged();
+  });
+  const apply = () => run(async () => {
+    await api.applyRevision(password, job.id);
+    setProposal({ status: "none" });
+    onChanged();
+  });
+  const discard = async () => {
+    await api.discardRevision(password, job.id).catch(() => undefined);
+    setProposal({ status: "none" });
+  };
+
+  if (!presets) return <p className="text-sm text-muted">Loading…</p>;
+  const actions = presets.quick_actions.filter((a) => a.modes.includes(mode));
+  const aiOff = !plannerAi;
+  const disabled = locked || busy || thinking || proposal.status === "ready";
+  const th = plan?.mode === "talking_head";
+
+  return (
+    <div>
+      <p className="text-xs font-medium uppercase tracking-wide text-muted">Look</p>
+      <p className="mt-1 text-xs text-muted">Tap a look to remake this video in it. Your scenes stay the same.</p>
+      <div className="mt-2">
+        <StylePicker styles={presets.styles} value={job.template} compact disabled={disabled} onChange={(id) => id !== job.template && restyle({ template: id })} />
+      </div>
+
+      <p className="mt-6 text-xs font-medium uppercase tracking-wide text-muted">Quick fixes</p>
+      {aiOff && <p className="mt-1 text-xs text-amber-400">AI changes need an AI key on the server (a free Gemini key works). Look and subtitle changes still work.</p>}
+      <div className="mt-2 grid grid-cols-2 gap-2">
+        {actions.map((a) => {
+          const isCaptions = a.kind === "captions";
+          const off = disabled || (!isCaptions && aiOff);
+          return (
+            <button key={a.id} type="button" disabled={off}
+              onClick={() => (isCaptions ? restyle({ captions: !(job.captions ?? true) }) : quick(a.id))}
+              className="flex items-center gap-2 rounded-xl border border-line px-3 py-2.5 text-left text-sm transition hover:border-accent hover:bg-accent/5 disabled:cursor-not-allowed disabled:opacity-40">
+              <Icon name={a.icon} className="size-4 shrink-0 text-accent" />
+              <span className="leading-tight">{isCaptions ? (job.captions ?? true ? "Turn subtitles off" : "Turn subtitles on") : a.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      <ProposalBox proposal={proposal} busy={busy} onApply={apply} onDiscard={discard} />
+      {error && <p className="mt-3 rounded-lg bg-danger/10 px-3 py-2 text-sm text-danger">{error}</p>}
+
+      {plan && (
+        <>
+          <p className="mt-6 text-xs font-medium uppercase tracking-wide text-muted">Change one scene</p>
+          <p className="mt-1 text-xs text-muted">Don&apos;t like a moment? Let AI try something else for just that scene.</p>
+          <ul className="mt-2 space-y-1.5">
+            {plan.scenes.map((sc, i) => (
+              <li key={i} className="flex items-center gap-3 rounded-xl border border-line px-3 py-2">
+                <span className="w-9 shrink-0 font-mono text-[11px] text-muted">{fmtTime(plan.beats[i]?.start ?? 0)}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm">{sc.layout === "speaker" || sc.layout === "cutaway" ? `“${plan.beats[i]?.text ?? ""}”` : sc.headline || plan.beats[i]?.text}</span>
+                  <span className="block text-[11px] text-muted">{th ? LAYOUT_NAMES[sc.layout ?? "speaker"].replace(" (graphic on top)", "").replace(" (B-roll)", "") : SCENE_TYPE_NAMES[sc.type]}</span>
+                </span>
+                <button type="button" disabled={disabled || aiOff} onClick={() => quick("scene", i + 1)} title="Try something else for this scene"
+                  className="flex shrink-0 items-center gap-1 rounded-lg border border-line px-2 py-1 text-xs hover:border-accent disabled:opacity-40">
+                  <Icon name="shuffle" className="size-3.5" /> Try another
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
+  );
+}
+
+// ---------- Ask AI ----------
+
+function AskAi({ job, password, plannerAi, onApplied }: { job: Job; password: string; plannerAi: boolean; onApplied: () => void }) {
+  const [text, setText] = useState("");
+  const [proposal, setProposal] = useProposal(job.id, password);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const locked = job.status !== "done";
 
   const start = async () => {
     setError(null);
@@ -92,7 +237,7 @@ function AskAi({ job, password, plannerAi, onApplied }: { job: Job; password: st
   };
 
   if (!plannerAi) {
-    return <p className="rounded-xl bg-surface-2 p-4 text-sm text-muted">The local AI is not running, so written requests are unavailable. Use “Edit scenes” instead.</p>;
+    return <p className="rounded-xl bg-surface-2 p-4 text-sm text-muted">No AI is set up on the server, so written requests are unavailable. Add a free Gemini key (see README) or use “Edit scenes”.</p>;
   }
 
   return (
@@ -125,26 +270,7 @@ function AskAi({ job, password, plannerAi, onApplied }: { job: Job; password: st
         </button>
       )}
 
-      {proposal.status === "failed" && <p className="mt-3 rounded-lg bg-danger/10 px-3 py-2 text-sm text-danger">{proposal.error}</p>}
-
-      {proposal.status === "ready" && (
-        <div className="mt-4 rounded-xl border border-line bg-surface-2 p-4">
-          <p className="text-xs font-medium uppercase tracking-wide text-muted">Proposed changes</p>
-          {proposal.changes && proposal.changes.length > 0 ? (
-            <ul className="mt-2 space-y-1.5 text-sm">
-              {proposal.changes.map((c, i) => <li key={i} className="flex gap-2"><span className="text-accent">•</span>{c}</li>)}
-            </ul>
-          ) : (
-            <p className="mt-2 text-sm text-muted">The AI did not find anything to change. Try naming the scene number and what it should become.</p>
-          )}
-          <div className="mt-4 flex gap-2">
-            <button onClick={apply} disabled={busy || !proposal.changes?.length} className="flex-1 rounded-lg bg-accent py-2 text-sm font-semibold hover:brightness-110 disabled:opacity-40">
-              Apply & render
-            </button>
-            <button onClick={discard} className="rounded-lg border border-line px-4 py-2 text-sm hover:bg-surface">Discard</button>
-          </div>
-        </div>
-      )}
+      {proposal.status !== "thinking" && <ProposalBox proposal={proposal} busy={busy} onApply={apply} onDiscard={discard} />}
       {error && <p className="mt-3 rounded-lg bg-danger/10 px-3 py-2 text-sm text-danger">{error}</p>}
     </div>
   );
@@ -418,7 +544,7 @@ function EditScenes({ job, password, onSaved }: { job: Job; password: string; on
 // ---------- panel ----------
 
 export default function JobDetail({ job, password, plannerAi, onClose, onChanged }: { job: Job; password: string; plannerAi: boolean; onClose: () => void; onChanged: () => void }) {
-  const [tab, setTab] = useState<"ask" | "edit">("ask");
+  const [tab, setTab] = useState<"quick" | "ask" | "edit">("quick");
   const [error, setError] = useState<string | null>(null);
   const working = job.status === "queued" || job.status === "processing";
   const versions = [...(job.versions ?? [])].reverse();
@@ -532,14 +658,16 @@ export default function JobDetail({ job, password, plannerAi, onClose, onChanged
             ) : (
             <>
             <div className="mb-4 flex rounded-xl border border-line bg-surface-2 p-1 text-sm">
-              {([["ask", "Ask AI"], ["edit", "Edit scenes"]] as const).map(([id, label]) => (
+              {([["quick", "Quick changes"], ["ask", "Ask AI"], ["edit", "Edit scenes"]] as const).map(([id, label]) => (
                 <button key={id} onClick={() => setTab(id)} className={`flex-1 rounded-lg py-1.5 font-medium ${tab === id ? "bg-accent text-white" : "text-muted hover:text-foreground"}`}>
                   {label}
                 </button>
               ))}
             </div>
             {working && <p className="mb-3 rounded-lg bg-accent/10 px-3 py-2 text-sm text-accent">A new version is being made. You can revise again when it is ready.</p>}
-            {tab === "ask" ? (
+            {tab === "quick" ? (
+              <QuickChanges job={job} password={password} plannerAi={plannerAi} onChanged={onChanged} />
+            ) : tab === "ask" ? (
               <AskAi job={job} password={password} plannerAi={plannerAi} onApplied={onChanged} />
             ) : (
               <EditScenes job={job} password={password} onSaved={onChanged} />

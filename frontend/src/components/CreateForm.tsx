@@ -2,16 +2,19 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Job } from "@/lib/api";
+import { Step, StylePicker, UsePicker, usePresets, VoicePicker } from "./Choices";
 import { appendExtras, BrollPicker, DEFAULT_EXTRAS, THAudioOptions, type THExtras } from "./TalkingHeadExtras";
 import TourForm from "./TourForm";
 import VideoTourForm from "./VideoTourForm";
 
 const MAX_MB = 50;
 const MAX_VIDEO_MB = 2048;
+const MAX_SCRIPT = 4000;
+const SPEEDS = [["slow", "Slower"], ["normal", "Normal"], ["fast", "Faster"]] as const;
 
 type Mode = "voiceover" | "talking_head" | "property_tour";
 const MODES: { id: Mode; name: string; desc: string }[] = [
-  { id: "voiceover", name: "Voice-over", desc: "Audio (+ PDF) → motion graphics" },
+  { id: "voiceover", name: "Voice-over", desc: "Script or audio → motion graphics" },
   { id: "talking_head", name: "Talking head", desc: "Raw footage → edited video" },
   { id: "property_tour", name: "Property tour", desc: "Photos or video → tour" },
 ];
@@ -94,6 +97,13 @@ export default function CreateForm({
   const [captionStyle, setCaptionStyle] = useState<"word" | "phrase">("word");
   const [cutSilences, setCutSilences] = useState(true);
   const [extras, setExtras] = useState<THExtras>(DEFAULT_EXTRAS);
+  const presets = usePresets(password);
+  const [useCase, setUseCase] = useState("auto");
+  const [style, setStyle] = useState("modern");
+  const [source, setSource] = useState<"script" | "audio">("script");
+  const [script, setScript] = useState("");
+  const [voice, setVoice] = useState("af_heart");
+  const [speed, setSpeed] = useState<"slow" | "normal" | "fast">("normal");
   const [upload, setUpload] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const audioUrl = useMemo(() => (audio ? URL.createObjectURL(audio) : null), [audio]);
@@ -101,7 +111,9 @@ export default function CreateForm({
     if (audioUrl) URL.revokeObjectURL(audioUrl);
   }, [audioUrl]);
 
-  const main = mode === "talking_head" ? video : mode === "voiceover" ? audio : null;
+  const main = mode === "talking_head" ? video : mode === "voiceover" && source === "audio" ? audio : null;
+  const scriptReady = mode === "voiceover" && source === "script" && script.trim().length >= 20;
+  const ready = Boolean(main) || scriptReady;
 
   const pick = (kind: "pdf" | "audio" | "video") => (f: File | null) => {
     setError(null);
@@ -119,7 +131,7 @@ export default function CreateForm({
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!main) return;
+    if (!ready) return;
     setError(null);
     setUpload(0);
     const form = new FormData();
@@ -128,8 +140,15 @@ export default function CreateForm({
     form.append("captions", String(captions));
     if (mode === "talking_head") form.append("caption_style", captionStyle);
     form.append("cut_silences", String(cutSilences));
+    form.append("template", style);
+    form.append("use_case", useCase);
     if (pdf) form.append("pdf", pdf);
-    form.append(mode === "talking_head" ? "video" : "audio", main);
+    if (main) form.append(mode === "talking_head" ? "video" : "audio", main);
+    else {
+      form.append("script", script);
+      form.append("voice", voice);
+      form.append("voice_speed", speed);
+    }
     if (mode === "talking_head") appendExtras(form, extras);
     try {
       const job = await api.createJob(password, form, setUpload);
@@ -138,6 +157,7 @@ export default function CreateForm({
       setPdf(null);
       setAudio(null);
       setVideo(null);
+      setScript("");
       setExtras((x) => ({ ...x, photos: [] }));
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -162,6 +182,8 @@ export default function CreateForm({
             onClick={() => {
               setMode(m.id);
               setError(null);
+              const u = presets?.uses.find((x) => x.id === useCase);
+              if (m.id === "talking_head" && u) setExtras((x) => ({ ...x, music: u.music ? `builtin:${u.music}` : "none" }));
             }}
             className={`rounded-lg px-2 py-2 text-left transition ${mode === m.id ? "bg-accent text-white" : "text-muted hover:text-foreground"}`}
           >
@@ -187,25 +209,72 @@ export default function CreateForm({
       <form onSubmit={submit}>
       <p className="mt-3 text-sm text-muted">
         {mode === "voiceover"
-          ? "AI plans motion graphics and charts from what is said. The PDF is optional and only supplies numbers."
-          : "Upload the raw footage of someone talking to camera. AI edits it: captions, zooms, icons, number cards, property photos as B-roll and music."}
+          ? "Type what should be said (or upload a recording). AI turns it into an animated video with charts and titles."
+          : "Upload a video of someone talking to camera. AI edits it: captions, zooms, icons, number cards and music."}
       </p>
 
-      <label className="mt-5 block text-xs font-medium uppercase tracking-wide text-muted" htmlFor="title">Title</label>
-      <input
-        id="title"
-        value={title}
-        onChange={(e) => setTitle(e.target.value)}
-        placeholder="e.g. Q3 sales recap"
-        maxLength={120}
-        className="mt-1.5 w-full rounded-lg border border-line bg-surface-2 px-3 py-2.5 text-sm outline-none focus:border-accent"
-      />
+      {presets && (
+        <>
+          <Step n={1} title="What is this video for?" />
+          <div className="mt-2">
+            <UsePicker uses={presets.uses} value={useCase} onChange={(u) => {
+              setUseCase(u.id);
+              setStyle(u.style);
+              setCaptionStyle(u.caption_style);
+              if (mode === "talking_head") setExtras((x) => ({ ...x, music: u.music ? `builtin:${u.music}` : "none" }));
+            }} />
+          </div>
+        </>
+      )}
 
-      <div className="mt-4 space-y-3">
+      <Step n={presets ? 2 : 1} title={mode === "voiceover" ? "What should it say?" : "Your video"} />
+      <div className="mt-2 space-y-3">
         {mode === "voiceover" ? (
           <>
-            <DropZone
-              label="Voice-over (required)"
+            <div className="grid grid-cols-2 gap-1 rounded-xl border border-line p-1 text-sm" role="tablist" aria-label="Voice-over source">
+              {([["script", "Type a script", "We make the voice for you"], ["audio", "Upload audio", "Your own recording"]] as const).map(([id, name, desc]) => (
+                <button key={id} type="button" role="tab" aria-selected={source === id} onClick={() => setSource(id)}
+                  className={`rounded-lg px-2 py-1.5 text-left transition ${source === id ? "bg-surface-2 text-foreground ring-1 ring-accent" : "text-muted hover:text-foreground"}`}>
+                  <span className="block font-medium leading-tight">{name}</span>
+                  <span className="block text-[11px] leading-tight text-muted">{desc}</span>
+                </button>
+              ))}
+            </div>
+            {source === "script" ? (
+              <>
+                <div>
+                  <textarea
+                    value={script}
+                    onChange={(e) => setScript(e.target.value.slice(0, MAX_SCRIPT))}
+                    rows={6}
+                    placeholder="e.g. Austin home prices dropped 12% this year. That is the biggest fall since 2011. Here is what it means for you as a buyer…"
+                    className="w-full resize-y rounded-lg border border-line bg-surface-2 px-3 py-2.5 text-sm outline-none focus:border-accent"
+                    aria-label="Script"
+                  />
+                  <p className="mt-1 flex justify-between gap-3 text-[11px] text-muted">
+                    <span>Numbers you mention become animated charts and counters.</span>
+                    {script.trim() && <span className="shrink-0">about {Math.max(1, Math.round(script.trim().split(/\s+/).length / 2.5))} s of video</span>}
+                  </p>
+                </div>
+                {presets && (
+                  <>
+                    <p className="text-xs font-medium uppercase tracking-wide text-muted">Voice <span className="normal-case tracking-normal">· tap ▶ to listen</span></p>
+                    <VoicePicker voices={presets.voices} value={voice} onChange={setVoice} />
+                    <div className="grid grid-cols-3 gap-1 rounded-xl border border-line p-1 text-xs" role="radiogroup" aria-label="Speaking speed">
+                      {SPEEDS.map(([id, name]) => (
+                        <button key={id} type="button" role="radio" aria-checked={speed === id} onClick={() => setSpeed(id)}
+                          className={`rounded-lg py-1.5 font-medium ${speed === id ? "bg-surface-2 text-foreground ring-1 ring-accent" : "text-muted hover:text-foreground"}`}>
+                          {name}
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </>
+            ) : (
+              <>
+                <DropZone
+              label="Voice-over recording"
               hint="MP3, WAV or M4A, up to 50 MB"
               accept=".mp3,.wav,.m4a,.aac,.ogg,.flac,audio/*"
               file={audio}
@@ -218,11 +287,13 @@ export default function CreateForm({
                 </svg>
               }
             />
-            {audioUrl && <audio controls src={audioUrl} className="h-10 w-full" />}
+                {audioUrl && <audio controls src={audioUrl} className="h-10 w-full" />}
+              </>
+            )}
           </>
         ) : (
           <DropZone
-            label="Talking-head video (required)"
+            label="Talking-head video"
             hint="Raw footage: MP4 or MOV, vertical or horizontal, up to 2 GB"
             accept=".mp4,.mov,.m4v,.webm,.mkv,video/*"
             file={video}
@@ -235,6 +306,33 @@ export default function CreateForm({
             }
           />
         )}
+      </div>
+
+      {presets && (
+        <>
+          <Step n={3} title="Pick a look" hint="you can change it later" />
+          <div className="mt-2">
+            <StylePicker styles={presets.styles} value={style} onChange={setStyle} />
+          </div>
+        </>
+      )}
+
+      <details className="mt-5 rounded-xl border border-line px-4 py-3 [&_summary::-webkit-details-marker]:hidden">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-sm font-medium">
+          More options
+          <span className="text-xs font-normal text-muted">title, data, subtitles{mode === "talking_head" ? ", photos, music" : ""}</span>
+        </summary>
+        <div className="mt-3">
+      <label className="block text-xs font-medium uppercase tracking-wide text-muted" htmlFor="title">Title</label>
+      <input
+        id="title"
+        value={title}
+        onChange={(e) => setTitle(e.target.value)}
+        placeholder="Made from the file name or script if empty"
+        maxLength={120}
+        className="mt-1.5 w-full rounded-lg border border-line bg-surface-2 px-3 py-2.5 text-sm outline-none focus:border-accent"
+      />
+      <div className="mt-3 space-y-3">
         <DropZone
           label="PDF data (optional)"
           hint="Numbers & tables for the charts"
@@ -250,7 +348,6 @@ export default function CreateForm({
         />
         {mode === "talking_head" && <BrollPicker value={extras.photos} onChange={(photos) => setExtras((x) => ({ ...x, photos }))} onError={setError} />}
       </div>
-
       <label className="mt-4 flex cursor-pointer items-center justify-between rounded-xl border border-line px-4 py-3">
         <span>
           <span className="block text-sm font-medium">Subtitles</span>
@@ -282,16 +379,22 @@ export default function CreateForm({
         </label>
       )}
       {mode === "talking_head" && <THAudioOptions value={extras} onChange={setExtras} password={password} />}
+        </div>
+      </details>
 
       {error && <p className="mt-4 rounded-lg bg-danger/10 px-3 py-2 text-sm text-danger">{error}</p>}
 
       <button
-        disabled={!main || uploading}
+        disabled={!ready || uploading}
         className="mt-5 w-full rounded-xl bg-gradient-to-r from-accent to-[#6d5cf6] py-3 font-semibold shadow-lg shadow-accent/25 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
       >
-        {uploading ? `Uploading… ${Math.round((upload ?? 0) * 100)}%` : "Generate video"}
+        {uploading ? `Uploading… ${Math.round((upload ?? 0) * 100)}%` : "Make my video"}
       </button>
-      {!uploading && !main && <p className="mt-2 text-center text-xs text-muted">{mode === "talking_head" ? "Choose the talking-head video first." : "Choose a voice-over first."}</p>}
+      {!uploading && !ready && (
+        <p className="mt-2 text-center text-xs text-muted">
+          {mode === "talking_head" ? "Choose the talking-head video first." : source === "script" ? "Write at least a sentence or two." : "Choose a voice-over recording first."}
+        </p>
+      )}
       </form>
       )}
     </div>

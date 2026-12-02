@@ -12,12 +12,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from app.auth import ProtectedFiles
-from app.config import (APP_PASSWORD, FRONTEND_DIST, FRONTEND_ORIGINS, JOB_RETENTION_DAYS, JOBS_DIR, OLLAMA_MODEL, RENDERER_DIR,
+from app.config import (APP_PASSWORD, FRONTEND_DIST, FRONTEND_ORIGINS, JOB_RETENTION_DAYS, JOBS_DIR, RENDERER_DIR,
                         WHISPER_LANGUAGE, WHISPER_MODEL)
 from app.routes import jobs as jobs_routes
 from app.routes import uploads as uploads_routes
 from app.services import jobs
-from app.services.planner import ollama_available
+from app.services import llm
 
 logging.basicConfig(level=logging.INFO)
 
@@ -50,7 +50,8 @@ def health():
         "whisper_model": WHISPER_MODEL,
         "whisper_language": WHISPER_LANGUAGE or "auto",
         "retention_days": JOB_RETENTION_DAYS,
-        "planner_ai": ollama_available(OLLAMA_MODEL),
+        "planner_ai": llm.available(),
+        "planner_model": llm.label(),
         "password_required": bool(APP_PASSWORD),
     }
 

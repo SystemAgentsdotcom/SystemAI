@@ -13,6 +13,7 @@ from typing import Callable
 
 from app.auth import INTERNAL_TOKEN
 from app.config import INTERNAL_BASE_URL, RENDER_TIMEOUT_MINUTES, RENDERER_DIR, THEME, VIDEO_FPS
+from app.services.presets import STYLE_IDS
 
 LOCALES = {"id": "id-ID", "en": "en-US", "ms": "ms-MY"}
 
@@ -65,7 +66,7 @@ def _timed_scene(scene: dict, beat: dict, words: list[dict], start: int, dur: in
 
 
 def build_props(job_id: str, beats: list[dict], scenes: list[dict], words: list[dict],
-                duration: float, language: str | None, show_captions: bool) -> dict:
+                duration: float, language: str | None, show_captions: bool, template: str = THEME) -> dict:
     fps = VIDEO_FPS
     total = max(1, math.ceil(duration * fps))
     out_scenes = []
@@ -77,7 +78,7 @@ def build_props(job_id: str, beats: list[dict], scenes: list[dict], words: list[
     return {
         "fps": fps,
         "durationInFrames": total,
-        "template": THEME,
+        "template": template if template in STYLE_IDS else THEME,
         "locale": LOCALES.get(language or "", "en-US"),
         "audioSrc": internal_media_url(job_id, "audio.wav"),
         "showCaptions": show_captions,
@@ -92,10 +93,10 @@ def build_props(job_id: str, beats: list[dict], scenes: list[dict], words: list[
 def build_th_props(job_id: str, beats: list[dict], scenes: list[dict], words: list[dict],
                    duration: float, language: str | None, show_captions: bool,
                    face_y: float = 0.36, photos: list[dict] | None = None,
-                   music: dict | None = None, caption_style: str = "phrase") -> dict:
+                   music: dict | None = None, caption_style: str = "phrase", template: str = THEME) -> dict:
     """Props for the TalkingHead composition: same scenes/words as the voice-over mode plus the
     speaker footage (the prepared working copy) and a layout per scene."""
-    props = build_props(job_id, beats, scenes, words, duration, language, show_captions)
+    props = build_props(job_id, beats, scenes, words, duration, language, show_captions, template)
     props.pop("audioSrc", None)
     photos = photos or []
     for sc in props["scenes"]:

@@ -10,10 +10,11 @@ pinned: false
 
 # AI Video Generator
 
-The website UI is in English. Three modes:
-- **Voice-over**: upload an ElevenLabs voice-over (plus, optionally, a PDF with supporting numbers) and get back a
-  full motion-graphics vertical video (1080×1920 MP4): animated charts, counters and kinetic type
-  driven by what the narration says.
+The website UI is in English and made for people who don't edit video: pick what the video is for, add the
+content, pick a look, click. No prompts needed. Three modes:
+- **Voice-over**: type a script (the voice is generated for you, free) or upload a recording (plus, optionally,
+  a PDF with supporting numbers) and get back a full motion-graphics vertical video (1080×1920 MP4): animated
+  charts, counters and kinetic type driven by what the narration says.
 - **Talking head**: upload raw footage of someone talking to camera; it is edited with captions, zooms,
   icon chips, number cards, split screens and full-screen word moments (see below).
 - **Property tour**: upload listing photos and get a cinematic tour (9:16 and/or 16:9): a depth model
@@ -22,16 +23,47 @@ The website UI is in English. Three modes:
   Pick **Social reel** for a fast Reels/TikTok-style cut. **From video**: upload raw walkthrough footage instead;
   the steadiest moments are stabilised, sped up and cut to the beat ([docs/video-tour.md](docs/video-tour.md)).
 
+## Made for one-click use
+- **Video type** ("What is this video for?"): Let AI decide, Promote something, Tips & how-to, Numbers & report,
+  Story & testimonial, Premium showcase. Each one sets the look, caption style and music, and tells the AI planner
+  what kind of edit to make (`backend/app/services/presets.py`).
+- **Looks**: Modern, Bold, Luxury, Editorial and Fresh (`renderer/src/themes.ts`), shown as live thumbnails. A finished
+  video can be remade in another look with one click; the scenes stay the same.
+- **Script → voice**: six natural English voices (Kokoro 82M, Apache 2.0, runs on the server's CPU, no fees).
+  Each voice has a preview button. Script videos skip speech recognition: the captions show exactly what was typed.
+- **Quick changes** under a finished video: Shorter, punchier text · More charts & numbers · More energy ·
+  Calmer & simpler · Stronger opening · Show me more / More graphics (talking head) · Subtitles on/off, and
+  "Try another" on any single scene. Every change shows what will change before it is rendered.
+  "Ask AI" (typed requests) and "Edit scenes" (every field) are still there for power users.
+
+## The AI (free)
+Scene planning and the quick changes use a **free cloud AI** when a key is set in `backend/.env`
+(or the project `.env` for Docker). No credit card is needed for any of these:
+
+| Key | Provider | Get it |
+|---|---|---|
+| `GEMINI_API_KEY` (recommended) | Google Gemini, model `gemini-flash-latest` | https://aistudio.google.com/apikey |
+| `GROQ_API_KEY` | Groq, model `openai/gpt-oss-120b` | https://console.groq.com/keys |
+| `OPENROUTER_API_KEY` | OpenRouter free models (`openrouter/free`) | https://openrouter.ai/keys |
+
+`AI_MODEL` picks another model of the same provider; `AI_PROVIDER=custom` with `AI_BASE_URL` + `AI_API_KEY`
+works with any OpenAI-compatible service (including paid ones later). Free tiers have daily limits and Google
+may use free-tier prompts to improve its products. When the cloud AI fails (limit reached, outage) the local
+Ollama model is used, and without that the rule-based planner, so a video is always made.
+`/api/health` shows which AI is active (`planner_model`).
+
 ## How it works
+0. **Voice** (script videos only, Kokoro): each sentence is spoken separately, so its exact time in the audio
+   is known; words get their times from that, and Whisper is skipped.
 1. **Audio** (FFmpeg + faster-whisper): transcribed with per-word timestamps, then cut into 3–9 s beats.
 2. **PDF data** (PyMuPDF, optional): number facts and tables only; the PDF itself is never shown.
-3. **Scene planner** (local LLM via Ollama, `qwen3:4b`): picks one scene per beat: hook, kinetic,
-   stat, bar/line chart, donut, comparison, list, icon, quote, outro. Every number shown must be
-   spoken in that beat or come from the PDF; otherwise the scene is downgraded. Without Ollama a
-   rule-based planner is used.
+3. **Scene planner** (free cloud AI, else local Ollama `qwen3:4b`; see "The AI" above): picks one scene per
+   beat: hook, kinetic, stat, bar/line chart, donut, comparison, list, icon, quote, outro, following the
+   chosen video type. Every number shown must be spoken in that beat or come from the PDF; otherwise the
+   scene is downgraded. Without any AI a rule-based planner is used.
 4. **Animation** (Remotion): scene library in `renderer/src/motion/`, shape transitions between
    scenes, animated backdrop, audio-reactive glow and equalizer, optional word-highlighted captions.
-   Every video uses the built-in Modern theme (`renderer/src/themes.ts`). Preview every scene type with `npx remotion studio src/index.ts`.
+   Five looks (`renderer/src/themes.ts`), picked on the website. Preview every scene type with `npx remotion studio src/index.ts`.
 5. **Output**: H.264/AAC MP4, BT.709, 30 fps. `storage/jobs/<id>/plan.json` shows the plan for each video.
 
 ## Talking-head mode
@@ -64,8 +96,9 @@ Revisions and versions work the same way (layouts and B-roll photos are editable
 
 ## Revisions & versions
 Every render is a numbered version (`scenes_vN.json`, `video_vN.mp4`); any earlier version can be restored.
+- **Quick changes**: one-click buttons (see above), a new look, subtitles on/off, or "Try another" for one scene.
 - **Ask AI**: a written request ("make scene 3 a donut chart", "at 0:20 change the title…") is turned
-  into scene edits by the local LLM. Only the changed scenes come back from the model; the merge,
+  into scene edits by the AI. Only the changed scenes come back from the model; the merge,
   validation and the change list shown to the user are computed in code. Times are mapped to scenes.
 - **Edit scenes**: direct editing of type, text, numbers, chart data, icon and subtitles.
 Revisions re-render only (no transcription or planning), so they take about 2 minutes.
@@ -125,6 +158,9 @@ Open http://localhost:8000. For frontend development with hot reload, also run `
 | `MIN_FREE_DISK_MB` | `2048` | Refuse uploads when the disk has less free space |
 | `SESSION_DAYS` | `30` | How long a browser stays signed in |
 | `LOGIN_MAX_FAILURES` / `LOGIN_WINDOW_MINUTES` | `10` / `15` | Wrong passwords per IP before logins are refused for a while |
+| `GEMINI_API_KEY` / `GROQ_API_KEY` / `OPENROUTER_API_KEY` | empty | Free cloud AI for planning and quick changes (see "The AI") |
+| `AI_PROVIDER` / `AI_MODEL` / `AI_BASE_URL` / `AI_API_KEY` | auto | Pick the provider or model by hand; `ollama` forces the local model |
+| `MAX_SCRIPT_CHARS` | `4000` | Longest typed script (about 4–5 minutes of speech) |
 | `OLLAMA_URL` | `http://127.0.0.1:11434` | Where the local AI runs (another machine/container is fine) |
 | `REMOTION_BROWSER_EXECUTABLE` | empty | Use an installed Chrome headless shell instead of downloading one |
 
@@ -144,8 +180,9 @@ Free quota is about 30 hours/month on 4 cores, and the codespace stops when idle
 Step-by-step guide: [docs/codespaces.md](docs/codespaces.md).
 
 ## Deploy to a cloud server
-Everything (website, API, Whisper, Remotion, FFmpeg and the local AI via Ollama) runs on one server
-with Docker Compose; no paid services are used by the app. On a fresh Ubuntu server:
+Everything (website, API, Whisper, the Kokoro voice, Remotion, FFmpeg and the local AI via Ollama) runs on one
+server with Docker Compose; no paid services are used by the app. Add a free `GEMINI_API_KEY` to `.env` for much
+better scene planning (then `OLLAMA_PULL=` can skip the multi-GB local model). On a fresh Ubuntu server:
 ```bash
 sudo bash deploy/install-server.sh --https
 ```

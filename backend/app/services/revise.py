@@ -11,7 +11,8 @@ import re
 
 from app.services.numbers import find_numbers
 from app.services.pdf_data import data_as_prompt, data_numbers_text
-from app.services.planner import ACCENT_RULES, ACCENTS_SCHEMA, ICON_HELP, MOTIONS, SCENE_TYPES, TH_LAYOUTS, _validate, call_ollama, language_name, ollama_available, validate_th
+from app.services.planner import ACCENT_RULES, ACCENTS_SCHEMA, ICON_HELP, MOTIONS, SCENE_TYPES, TH_LAYOUTS, _validate, language_name, validate_th
+from app.services import llm
 
 FIELDS = ("layout", "type", "headline", "sub", "emphasis", "value", "prefix", "suffix", "items", "icon", "motion", "accents")
 TYPE_NAMES = {
@@ -173,8 +174,8 @@ def clean_scenes(raw_scenes: list[dict], beats: list[dict], extra_numbers: list[
 def propose(instruction: str, beats: list[dict], scenes: list[dict], look: dict, pdf_data: dict | None,
             language: str | None, mode: str = "voiceover") -> dict:
     """Returns {scenes, template, captions, changes: [str]} without changing anything yet."""
-    if not ollama_available():
-        raise RuntimeError("The local AI (Ollama) is not running, so written revisions are unavailable. Use the scene editor instead.")
+    if not llm.available():
+        raise RuntimeError("No AI is set up, so this kind of change is unavailable. Add a free GEMINI_API_KEY (see README) or use the scene editor.")
     prompt = (TH_PROMPT_PART if mode == "talking_head" else "") + PROMPT.format(
         scenes="\n".join(_scene_line(i, b, s) for i, (b, s) in enumerate(zip(beats, scenes))),
         icons=ICON_HELP,
@@ -184,7 +185,7 @@ def propose(instruction: str, beats: list[dict], scenes: list[dict], look: dict,
         hints=time_hints(instruction, beats),
         language=language_name(language),
     )
-    result = call_ollama(prompt, CHANGE_SCHEMA, temperature=0.2)
+    result, _ = llm.call_json(prompt, CHANGE_SCHEMA, temperature=0.2)
 
     # When the request names scenes or times, only those scenes may change (small models like to
     # "improve" other scenes too).

@@ -29,6 +29,21 @@ WHISPER_LANGUAGE = None if _lang in ("", "auto") else _lang
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://127.0.0.1:11434")
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen3:4b")
 
+# ---------- AI for scene planning and revisions (app/services/llm.py)
+# Free cloud AI: set ONE of these keys (no payment needed). The first one found is used.
+#   GEMINI_API_KEY (Google AI Studio), GROQ_API_KEY (console.groq.com), OPENROUTER_API_KEY (openrouter.ai)
+# Or set AI_PROVIDER=custom|openai with AI_BASE_URL + AI_API_KEY for any OpenAI-compatible service.
+# AI_PROVIDER=ollama forces the local model. Without any key the local Ollama model is used.
+_KEYS = {"gemini": "GEMINI_API_KEY", "groq": "GROQ_API_KEY", "openrouter": "OPENROUTER_API_KEY", "openai": "OPENAI_API_KEY"}
+AI_PROVIDER = os.getenv("AI_PROVIDER", "").strip().lower()
+AI_API_KEY = os.getenv("AI_API_KEY", "").strip()
+if not AI_PROVIDER:
+    AI_PROVIDER = next((p for p, k in _KEYS.items() if os.getenv(k, "").strip()), "ollama")
+if not AI_API_KEY and AI_PROVIDER in _KEYS:
+    AI_API_KEY = os.getenv(_KEYS[AI_PROVIDER], "").strip()
+AI_MODEL = os.getenv("AI_MODEL", "").strip()          # empty = the provider's default (see llm.PROVIDERS)
+AI_BASE_URL = os.getenv("AI_BASE_URL", "").strip()
+
 MAX_UPLOAD_MB = int(os.getenv("MAX_UPLOAD_MB", "50"))
 # Talking-head footage straight from a phone is large.
 MAX_VIDEO_MB = int(os.getenv("MAX_VIDEO_MB", "2048"))
@@ -50,7 +65,7 @@ SESSION_DAYS = float(os.getenv("SESSION_DAYS", "30"))
 # Vertical 9:16 output
 VIDEO_FPS = 30
 
-# The renderer theme every video uses (renderer/src/themes.ts).
+# The renderer theme used when a video does not pick a style (renderer/src/themes.ts).
 THEME = "modern"
 
 for d in (JOBS_DIR, MODELS_DIR):
