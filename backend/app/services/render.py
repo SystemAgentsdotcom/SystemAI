@@ -93,7 +93,8 @@ def build_props(job_id: str, beats: list[dict], scenes: list[dict], words: list[
 def build_th_props(job_id: str, beats: list[dict], scenes: list[dict], words: list[dict],
                    duration: float, language: str | None, show_captions: bool,
                    face_y: float = 0.36, photos: list[dict] | None = None,
-                   music: dict | None = None, caption_style: str = "phrase", template: str = THEME) -> dict:
+                   music: dict | None = None, caption_style: str = "phrase", template: str = THEME,
+                   jumps: list[float] | None = None) -> dict:
     """Props for the TalkingHead composition: same scenes/words as the voice-over mode plus the
     speaker footage (the prepared working copy) and a layout per scene."""
     props = build_props(job_id, beats, scenes, words, duration, language, show_captions, template)
@@ -110,6 +111,8 @@ def build_th_props(job_id: str, beats: list[dict], scenes: list[dict], words: li
         "photos": photos,
         "music": music,
         "captionStyle": caption_style,
+        # Jump cuts (seconds in the cut video): the speaker's framing changes at each one.
+        "jumpFrames": [round(t * VIDEO_FPS) for t in (jumps or [])],
     })
     return props
 

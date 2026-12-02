@@ -31,4 +31,6 @@ export type THProps = {
   photos?: BrollPhoto[];
   /** Music bed; ducked under the voice. src "builtin:<track>" = renderer/public/music/<track>.mp3. */
   music?: { src: string; volume: number } | null;
+  /** Frames where pauses or stumbles were cut out: the framing switches there, like an editor's jump cut. */
+  jumpFrames?: number[];
 };

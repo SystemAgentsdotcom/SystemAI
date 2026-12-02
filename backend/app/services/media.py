@@ -137,7 +137,7 @@ def make_thumbnail(video: Path, dst: Path, at_seconds: float = 1.5) -> None:
           "-i", str(video), "-frames:v", "1", "-vf", "scale=540:-2", "-q:v", "4", str(dst)])
 
 
-def find_silences(wav_16k: Path, min_length: float = 0.35) -> list[tuple[float, float]]:
+def find_silences(wav_16k: Path, min_length: float = 0.25) -> list[tuple[float, float]]:
     """Quiet stretches of a 16 kHz mono WAV, as (start, end) seconds, at least `min_length` long.
 
     Whisper often stretches a word's timing over the pause after it, so pauses are also found in the

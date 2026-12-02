@@ -50,7 +50,9 @@ const useSceneIndex = (scenes: THScene[]) => {
 
 // ---------- speaker ----------
 
-const Speaker: React.FC<{ scenes: THScene[]; videoSrc: string | null; faceY: number; style: CaptionStyle }> = ({ scenes, videoSrc, faceY, style }) => {
+const JUMP_ZOOM = 1.1; // tighter framing used on every other jump cut
+
+const Speaker: React.FC<{ scenes: THScene[]; videoSrc: string | null; faceY: number; style: CaptionStyle; jumpFrames: number[] }> = ({ scenes, videoSrc, faceY, style, jumpFrames }) => {
   const frame = useCurrentFrame();
   const idx = useSceneIndex(scenes);
   const scene = scenes[idx];
@@ -74,6 +76,10 @@ const Speaker: React.FC<{ scenes: THScene[]; videoSrc: string | null; faceY: num
       if (t >= 0) punch = Math.max(punch, t < 5 ? t / 5 : Math.exp(-(t - 5) / 14));
     }
   }
+  // Jump cuts: switch between normal and tight framing at every cut (instantly, like a real edit),
+  // counted from the start of the beat so each beat still opens on its own framing.
+  const jumps = jumpFrames.filter((f) => f > scene.startFrame + SWITCH && f <= frame).length;
+  const jumpZoom = scene.layout.startsWith("speaker") && jumps % 2 === 1 ? JUMP_ZOOM : 1;
   return (
     <div style={{ position: "absolute", left: 0, width: W, top: cam.winTop, height: cam.winH, overflow: "hidden", opacity: cam.videoOpacity }}>
       <div
@@ -83,7 +89,7 @@ const Speaker: React.FC<{ scenes: THScene[]; videoSrc: string | null; faceY: num
           top: 0,
           width: W,
           height: H,
-          transform: `translateY(${cam.vidY}px) scale(${cam.scale + drift + punch * 0.045})`,
+          transform: `translateY(${cam.vidY}px) scale(${(cam.scale + drift + punch * 0.045) * jumpZoom})`,
           transformOrigin: `50% ${faceY * 100}%`,
         }}
       >
@@ -216,7 +222,7 @@ const captionYFor = (layout: Layout, faceY: number) => {
   return Math.max(layout === "speaker_icon" ? H * 0.6 : H * 0.62, below);
 };
 
-export const TalkingHead: React.FC<THProps> = ({ template, locale, videoSrc, faceY, showCaptions, captionStyle = "phrase", scenes, words, durationInFrames, photos = [], music }) => {
+export const TalkingHead: React.FC<THProps> = ({ template, locale, videoSrc, faceY, showCaptions, captionStyle = "phrase", scenes, words, durationInFrames, photos = [], music, jumpFrames = [] }) => {
   const theme = getTheme(template);
   const frame = useCurrentFrame();
   const idx = useSceneIndex(scenes);
@@ -239,7 +245,7 @@ export const TalkingHead: React.FC<THProps> = ({ template, locale, videoSrc, fac
 
   return (
     <AbsoluteFill style={{ backgroundColor: "#000", fontFamily: theme.bodyFont }}>
-      <Speaker scenes={scenes} videoSrc={videoSrc} faceY={faceY} style={captionStyle} />
+      <Speaker scenes={scenes} videoSrc={videoSrc} faceY={faceY} style={captionStyle} jumpFrames={jumpFrames} />
 
       {scenes.map((scene, i) => {
         const next = scenes[i + 1];
