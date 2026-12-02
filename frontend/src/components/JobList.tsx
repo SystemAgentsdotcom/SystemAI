@@ -50,7 +50,7 @@ function JobCard({ job, onOpen, password, onChanged }: { job: Job; onOpen: () =>
     }
   };
 
-  const kind = job.mode === "talking_head" ? "Footage edit" : job.mode === "property_tour" ? "Property tour" : job.mode === "video_tour" ? "Video tour" : "Animated";
+  const kind = job.mode === "talking_head" ? "Talking head" : job.mode === "property_tour" ? "Property tour" : job.mode === "video_tour" ? "Video tour" : "Voice-over";
   const length = fmtDuration(job.duration_seconds);
 
   return (

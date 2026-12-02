@@ -578,7 +578,7 @@ export default function JobDetail({ job, password, plannerAi, onClose, onChanged
         <div className="mb-5 flex items-start justify-between gap-4">
           <div className="min-w-0">
             <h2 className="truncate text-2xl font-bold tracking-tight">{job.title}</h2>
-            <p className="mt-0.5 text-sm text-muted">{isVideoTour ? "Video tour" : isTour ? "Property tour" : job.mode === "talking_head" ? "Footage edit" : "Animated video"}, version {job.current_version}</p>
+            <p className="mt-0.5 text-sm text-muted">{isVideoTour ? "Video tour" : isTour ? "Property tour" : job.mode === "talking_head" ? "Talking head" : "Voice-over"}, version {job.current_version}</p>
           </div>
           <button onClick={onClose} aria-label="Close" className="grid size-10 shrink-0 place-items-center rounded-full hover:bg-surface-2"><Icon name="x" className="size-5" /></button>
         </div>

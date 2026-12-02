@@ -16,9 +16,9 @@ const SPEEDS = [["slow", "Slower"], ["normal", "Normal"], ["fast", "Faster"]] as
 
 type Mode = "voiceover" | "talking_head" | "property_tour";
 const MODES: { id: Mode; name: string; hint: string; icon: string }[] = [
-  { id: "voiceover", name: "Animated video", hint: "From a script or a recording", icon: "type" },
-  { id: "talking_head", name: "Edit my footage", hint: "You, talking to camera", icon: "video" },
-  { id: "property_tour", name: "Property tour", hint: "From listing photos or a walkthrough", icon: "home" },
+  { id: "voiceover", name: "Voice-over", hint: "Animated video from a script or recording", icon: "type" },
+  { id: "talking_head", name: "Talking head", hint: "Edit a video of you talking to camera", icon: "video" },
+  { id: "property_tour", name: "Property tour", hint: "From listing photos or a walkthrough video", icon: "home" },
 ];
 const STEPS = ["Format", "Purpose", "Content", "Look"];
 
