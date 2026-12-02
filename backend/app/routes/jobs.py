@@ -15,7 +15,7 @@ from app import auth
 from app.auth import require_password
 from app.config import APP_PASSWORD, MAX_UPLOAD_MB, MAX_VIDEO_MB, MIN_FREE_DISK_MB
 from app.routes.uploads import StagedUpload
-from app.services import broll, jobs, revise, tour, video_tour
+from app.services import broll, jobs, presets, revise, tour, tts, video_tour
 
 AUDIO_EXTS = {".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac"}
 VIDEO_EXTS = {".mp4", ".mov", ".m4v", ".webm", ".mkv"}
@@ -98,12 +98,19 @@ async def create_job(
     audio_upload: str = Form(""),
     clip_uploads: str = Form(""),
     caption_style: str = Form("word"),
+    template: str = Form(""),
+    use_case: str = Form("auto"),
+    script: str = Form(""),
+    voice: str = Form(tts.DEFAULT_VOICE),
+    voice_speed: str = Form("normal"),
 ):
     """mode=voiceover needs `audio`; mode=talking_head needs `video` (the raw footage), with optional
     listing `photos` for B-roll (+ `photo_labels` = JSON list of short labels, one per photo),
     `remove_stumbles`, `clean_audio`, `music_track` ("none" or "builtin:<track>") and `music_volume`;
     mode=property_tour needs `photos` (in upload order), optional `music`, and `tour_options`
-    = JSON {"shots": [{photo, move, duration, intensity}], "settings": {...}}."""
+    = JSON {"shots": [{photo, move, duration, intensity}], "settings": {...}}.
+    voiceover / talking_head also take `template` (a look from /api/presets) and `use_case` (a video type);
+    voiceover can take a typed `script` (+ `voice`, `voice_speed`) instead of an audio file."""
     if mode == "property_tour":
         return await _create_tour(title, photos or [], music, tour_options)
     if mode == "video_tour":
@@ -120,6 +127,9 @@ async def create_job(
     if staged_id:
         staged = StagedUpload(staged_id)
     main = staged or (video if mode == "talking_head" else audio)
+    script = tts.clean_script(script)
+    if mode == "voiceover" and (main is None or not main.filename) and script:
+        return await _create_from_script(title, script, voice, voice_speed, pdf, captions, template, use_case)
     if main is None or not main.filename:
         raise HTTPException(status_code=400, detail="Upload the talking-head video." if mode == "talking_head" else "Upload the voice-over.")
     ext = Path(main.filename).suffix.lower()
@@ -182,7 +192,50 @@ async def create_job(
                       for i, p in enumerate(broll_photos)],
         }
     return jobs.create_job(job_id, name, pdf.filename if pdf else "", main.filename, captions, mode, cut_silences,
-                           th_options=th_options)
+                           th_options=th_options, template=template, use_case=use_case)
+
+
+async def _create_from_script(title: str, script: str, voice: str, speed: str, pdf: UploadFile | None, captions: bool,
+                              template: str, use_case: str) -> dict:
+    """Voice-over video from a typed script: the voice is generated on the server (services/tts.py)."""
+    if len(script) < 20:
+        raise HTTPException(status_code=400, detail="The script is too short. Write at least a sentence or two.")
+    if len(script) > tts.MAX_SCRIPT_CHARS:
+        raise HTTPException(status_code=400, detail=f"The script is too long (max {tts.MAX_SCRIPT_CHARS} characters).")
+    if _disk_full(jobs.JOBS_DIR):
+        raise HTTPException(status_code=507, detail="The server's disk is almost full. Delete old videos and try again.")
+    job_id = jobs.new_job_id()
+    d = jobs.job_dir(job_id)
+    d.mkdir(parents=True)
+    try:
+        if pdf is not None:
+            await save_upload(pdf, d / "input.pdf")
+    except HTTPException:
+        shutil.rmtree(d, ignore_errors=True)
+        raise
+    (d / "script.txt").write_text(script, encoding="utf-8")
+    name = title.strip()[:120] or " ".join(script.split()[:6])
+    return jobs.create_job(job_id, name, pdf.filename if pdf else "", "Typed script", captions, "voiceover", False,
+                           template=template, use_case=use_case,
+                           tts_options={"voice": voice if voice in tts.VOICES else tts.DEFAULT_VOICE,
+                                        "speed": speed if speed in tts.SPEEDS else "normal"})
+
+
+@router.get("/presets")
+def get_presets():
+    """Looks, video types, voices and one-click changes for the website."""
+    return presets.options(tts.voice_list())
+
+
+@router.get("/voices/{voice_id}/preview")
+def voice_preview(voice_id: str):
+    try:
+        path = tts.preview(voice_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Unknown voice.") from exc
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=503, detail=f"The voice preview is not available: {exc}") from exc
+    return FileResponse(path, media_type="audio/wav")
 
 
 MUSIC_EXTS = {".mp3", ".wav", ".m4a", ".aac", ".ogg"}
@@ -449,10 +502,12 @@ def _set_proposal(job_id: str, state: dict | None) -> None:
 
 
 class ReviseRequest(BaseModel):
-    instruction: str
+    instruction: str = ""
+    action: str = ""          # a one-click change from presets.QUICK_ACTIONS (kind "ai"), or "scene"
+    scene: int | None = None  # 1-based scene number for action "scene" (try another look for that scene)
 
 
-def _run_proposal(job_id: str, instruction: str) -> None:
+def _run_proposal(job_id: str, instruction: str, label: str = "") -> None:
     try:
         data = jobs.plan_data(job_id)
         result = revise.propose(instruction, data["beats"], data["scenes"], data["look"], data["pdf_data"],
@@ -460,6 +515,7 @@ def _run_proposal(job_id: str, instruction: str) -> None:
         state = {"status": "ready", **result}
     except Exception as exc:  # noqa: BLE001
         state = {"status": "failed", "error": str(exc)[:500], "instruction": instruction}
+    state["label"] = label
     state["finished_at"] = time.time()
     with _proposal_lock:
         _set_proposal(job_id, state)
@@ -473,14 +529,24 @@ def start_revision(job_id: str, body: ReviseRequest):
     if job["status"] != "done":
         raise HTTPException(status_code=409, detail="Wait until the video is finished before revising it.")
     instruction = body.instruction.strip()
+    label = ""
+    if body.action == "scene":
+        if not body.scene or body.scene < 1:
+            raise HTTPException(status_code=400, detail="Pick a scene.")
+        instruction, label = presets.scene_instruction(body.scene), f"New look for scene {body.scene}"
+    elif body.action:
+        act = presets.QUICK_BY_ID.get(body.action)
+        if not act or act["kind"] != "ai" or job.get("mode") not in act["modes"]:
+            raise HTTPException(status_code=400, detail="Unknown change.")
+        instruction, label = act["instruction"], act["label"]
     if len(instruction) < 3:
         raise HTTPException(status_code=400, detail="Describe what should change.")
     with _proposal_lock:
         if (_get_proposal(job_id) or {}).get("status") == "thinking":
             raise HTTPException(status_code=409, detail="A revision is already being prepared.")
-        state = {"status": "thinking", "instruction": instruction[:1000], "started_at": time.time()}
+        state = {"status": "thinking", "instruction": instruction[:1000], "label": label, "started_at": time.time()}
         _set_proposal(job_id, state)
-    threading.Thread(target=_run_proposal, args=(job_id, instruction[:1000]), daemon=True).start()
+    threading.Thread(target=_run_proposal, args=(job_id, instruction[:1000], label), daemon=True).start()
     return state
 
 
@@ -502,6 +568,7 @@ class VersionRequest(BaseModel):
     from_proposal: bool = False
     scenes: list[dict] | None = None
     captions: bool | None = None
+    template: str | None = None  # a look id: re-render the current scenes in another style
     note: str = ""
 
 
@@ -515,7 +582,15 @@ def create_version(job_id: str, body: VersionRequest):
             prop = _get_proposal(job_id)
         if not prop or prop.get("status") != "ready":
             raise HTTPException(status_code=409, detail="There is no prepared revision to apply.")
-        scenes, captions, note = prop["scenes"], prop["captions"], prop["instruction"]
+        scenes, captions, note = prop["scenes"], prop["captions"], prop.get("label") or prop["instruction"]
+    elif body.scenes is None and (body.template is not None or body.captions is not None):
+        # One-click look or subtitle change: same scenes, new style / subtitles.
+        if body.template is not None and body.template not in presets.STYLE_IDS:
+            raise HTTPException(status_code=400, detail="Unknown style.")
+        scenes = data["scenes"]
+        captions = data["look"]["captions"] if body.captions is None else body.captions
+        name = next((s["name"] for s in presets.STYLES if s["id"] == body.template), "")
+        note = body.note or (f"Style: {name}" if body.template else ("Subtitles on" if captions else "Subtitles off"))
     else:
         if body.scenes is None or len(body.scenes) != len(data["beats"]):
             raise HTTPException(status_code=400, detail="The scene list does not match this video.")
@@ -523,7 +598,7 @@ def create_version(job_id: str, body: VersionRequest):
         captions = data["look"]["captions"] if body.captions is None else body.captions
         note = body.note or "Manual edit"
     try:
-        job = jobs.queue_revision(job_id, scenes, captions, note)
+        job = jobs.queue_revision(job_id, scenes, captions, note, body.template)
     except RuntimeError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     with _proposal_lock:

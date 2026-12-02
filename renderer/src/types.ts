@@ -1,4 +1,4 @@
-export type TemplateName = "modern" | "bold" | "minimal";
+export type TemplateName = "modern" | "bold" | "minimal" | "luxury" | "fresh";
 
 export type SceneData = {
   /** Frame (global) where this scene starts. */

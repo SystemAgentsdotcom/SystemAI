@@ -16,7 +16,7 @@ import uuid
 from pathlib import Path
 
 from app.config import JOB_RETENTION_DAYS, JOBS_DIR, MAX_PAGES, RENDERER_DIR, THEME
-from app.services import broll, checks, cuts, depth, face, media, tour, video_tour
+from app.services import broll, checks, cuts, depth, face, media, presets, tour, tts, video_tour
 from app.services.beats import make_beats
 from app.services.pdf_data import extract_data
 from app.services.planner import plan_scenes, plan_talking_head
@@ -31,8 +31,9 @@ _queue: "queue.Queue[tuple[str, str, dict]]" = queue.Queue()
 
 # Progress ranges per pipeline step (first render).
 STEPS = {
-    "pdf": (2, 6, "Reading PDF data"),
-    "audio": (6, 10, "Preparing audio"),
+    "voice": (0, 8, "Recording the voice-over"),
+    "pdf": (8, 9, "Reading PDF data"),
+    "audio": (9, 10, "Preparing audio"),
     "transcribe": (10, 32, "Listening to the narration"),
     "plan": (32, 45, "AI is planning scenes & charts"),
     "render": (45, 98, "Animating"),
@@ -105,7 +106,8 @@ def new_job_id() -> str:
 
 def create_job(job_id: str, title: str, pdf_name: str, audio_name: str, captions: bool = True,
                mode: str = "voiceover", cut_silences: bool = True, tour_input: dict | None = None,
-               th_options: dict | None = None) -> dict:
+               th_options: dict | None = None, template: str | None = None, use_case: str = "auto",
+               tts_options: dict | None = None) -> dict:
     """mode: "voiceover" (audio → motion graphics), "talking_head" (speaker footage + overlays) or
     "property_tour" (listing photos → cinematic tour; tour_input = {photos, shots, settings}).
     For talking-head jobs audio_name is the uploaded video's file name."""
@@ -116,7 +118,8 @@ def create_job(job_id: str, title: str, pdf_name: str, audio_name: str, captions
         "mode": mode,
         "cut_silences": cut_silences,
         "seconds_removed": None,
-        "template": THEME,
+        "template": presets.style_or_default(template),
+        "use_case": presets.use(use_case)["id"],
         "captions": captions,
         "status": "queued",
         "stage": "Waiting in queue",
@@ -145,6 +148,8 @@ def create_job(job_id: str, title: str, pdf_name: str, audio_name: str, captions
     if th_options is not None:
         job["th_options"] = th_options
         job["photos"] = len(th_options["broll"])
+    if tts_options is not None:
+        job["tts_options"] = tts_options
     with _lock:
         _jobs[job_id] = job
         _save(job)
@@ -232,8 +237,11 @@ def queue_tour_revision(job_id: str, shots: list[dict], settings: dict, note: st
     return _queue_render(job_id, {"shots": shots, "settings": settings, "note": note[:300]})
 
 
-def queue_revision(job_id: str, scenes: list[dict], captions: bool, note: str) -> dict:
-    return _queue_render(job_id, {"scenes": scenes, "template": THEME, "captions": captions, "note": note[:300]})
+def queue_revision(job_id: str, scenes: list[dict], captions: bool, note: str, template: str | None = None) -> dict:
+    if template is None:
+        template = (get_job(job_id) or {}).get("template") or THEME
+    return _queue_render(job_id, {"scenes": scenes, "template": presets.style_or_default(template), "captions": captions,
+                                  "note": note[:300]})
 
 
 def restore_version(job_id: str, number: int) -> dict | None:
@@ -266,10 +274,10 @@ def _render_version(job_id: str, scenes: list[dict], template: str, captions: bo
                    "label": p.get("label", "")} for p in plan.get("photos") or []]
         props = build_th_props(job_id, plan["beats"], scenes, words, job["duration_seconds"], job.get("language"),
                                captions, face_y=plan.get("face_y", 0.36), photos=photos, music=music,
-                               caption_style=opts.get("caption_style", "phrase"))
+                               caption_style=opts.get("caption_style", "phrase"), template=template)
     else:
         props = build_props(job_id, plan["beats"], scenes, words, job["duration_seconds"], job.get("language"),
-                            captions)
+                            captions, template)
     write_json(props, d / f"props_v{number}.json")
     out = d / f"video_v{number}.mp4"
     out.unlink(missing_ok=True)
@@ -342,7 +350,7 @@ def _process_talking_head(job_id: str) -> None:
 
     step("plan")
     beats = make_beats(words, duration, target=TH_BEAT_SECONDS)
-    scenes, planner = plan_talking_head(beats, pdf_data, language)
+    scenes, planner = plan_talking_head(beats, pdf_data, language, presets.use(job.get("use_case"))["brief"])
     scenes = broll.assign(scenes, beats, photos)
     write_json({"planner": planner, "beats": beats, "scenes": scenes, "pdf_data": pdf_data, "cuts": keep, "photos": photos,
                 "face": found, "face_y": face.face_y_in_frame(found, info["width"], info["height"]),
@@ -494,6 +502,15 @@ def _process_mode(job_id: str) -> None:
         _process_video_tour(job_id)
         return
 
+    # Typed script: the voice is generated here, and the words and their times come with it.
+    tts_opts = job.get("tts_options")
+    script_words = None
+    if tts_opts:
+        _step(job_id, "voice")
+        script = (d / "script.txt").read_text(encoding="utf-8")
+        _, script_words = tts.synthesize(script, d / "input_audio.wav", tts_opts.get("voice", tts.DEFAULT_VOICE),
+                                         tts_opts.get("speed", "normal"), progress=lambda f: _step(job_id, "voice", f))
+
     _step(job_id, "pdf")
     pdf_data = extract_data(d / "input.pdf", MAX_PAGES) if (d / "input.pdf").exists() else None
 
@@ -507,14 +524,17 @@ def _process_mode(job_id: str) -> None:
     _update(job_id, duration_seconds=round(duration, 2))
 
     _step(job_id, "transcribe")
-    words, language = transcribe(speech, duration, lambda f: _step(job_id, "transcribe", f))
+    if script_words is not None:
+        words, language = script_words, "en"
+    else:
+        words, language = transcribe(speech, duration, lambda f: _step(job_id, "transcribe", f))
     speech.unlink(missing_ok=True)
     (d / "transcript.json").write_text(json.dumps(words, ensure_ascii=False), encoding="utf-8")
     _update(job_id, language=language)
 
     _step(job_id, "plan")
     beats = make_beats(words, duration, target=6.5)
-    scenes, planner = plan_scenes(beats, pdf_data, language)
+    scenes, planner = plan_scenes(beats, pdf_data, language, presets.use(job.get("use_case"))["brief"])
     write_json({"planner": planner, "beats": beats, "scenes": scenes, "pdf_data": pdf_data}, d / "plan.json")
     _update(job_id, scenes=len(scenes), planner=planner)
 
