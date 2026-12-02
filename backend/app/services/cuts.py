@@ -5,11 +5,14 @@ from __future__ import annotations
 import re
 from difflib import SequenceMatcher
 
-PAD_BEFORE = 0.12   # keep a little air before a word
-PAD_AFTER = 0.18    # and after it
-MERGE_GAP = 0.40    # shorter pauses stay (natural rhythm)
-MIN_SAVING = 0.6    # don't bother cutting if it saves less than this
-QUIET_MIN_CUT = 0.25  # a pause found in the sound is cut when this much remains after the air
+# Tight, social-media pacing: only a breath stays between phrases. Every cut becomes a jump cut,
+# which the renderer hides with a change of framing (see jump_points).
+PAD_BEFORE = 0.08   # keep a little air before a word
+PAD_AFTER = 0.12    # and after it
+MERGE_GAP = 0.18    # shorter pauses stay (natural rhythm)
+MIN_SAVING = 0.4    # don't bother cutting if it saves less than this
+QUIET_MIN_CUT = 0.18  # a pause found in the sound is cut when this much remains after the air
+MIN_SHOT = 0.8      # jump cuts closer together than this get no framing change (no flicker)
 
 PHRASE_GAP = 0.35   # a pause this long (or a comma / full stop) ends a phrase
 STUTTER_GAP = 0.5   # "the the" said within this time is a stutter
@@ -176,6 +179,18 @@ def cut_plan(words: list[dict], duration: float, silences: bool, stumbles: bool,
     if not silences and not removed:
         return None, words, 0
     return keep_intervals(kept, duration, removed, silences, quiet if silences else None), kept, len(removed)
+
+
+def jump_points(intervals: list[tuple[float, float]] | None) -> list[float]:
+    """Times in the cut video where a piece was removed (each one is a visible jump cut), leaving out
+    cuts that come sooner than MIN_SHOT after the previous one."""
+    out: list[float] = []
+    t = 0.0
+    for (a, b), nxt in zip(intervals or [], (intervals or [])[1:]):
+        t += b - a
+        if nxt[0] - b > 0.05 and (not out or t - out[-1] >= MIN_SHOT) and t >= MIN_SHOT:
+            out.append(round(t, 3))
+    return out
 
 
 def remap_time(t: float, intervals: list[tuple[float, float]]) -> float:

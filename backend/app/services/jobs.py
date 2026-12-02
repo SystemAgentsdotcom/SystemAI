@@ -274,7 +274,8 @@ def _render_version(job_id: str, scenes: list[dict], template: str, captions: bo
                    "label": p.get("label", "")} for p in plan.get("photos") or []]
         props = build_th_props(job_id, plan["beats"], scenes, words, job["duration_seconds"], job.get("language"),
                                captions, face_y=plan.get("face_y", 0.36), photos=photos, music=music,
-                               caption_style=opts.get("caption_style", "phrase"), template=template)
+                               caption_style=opts.get("caption_style", "phrase"), template=template,
+                               jumps=cuts.jump_points(plan.get("cuts")))
     else:
         props = build_props(job_id, plan["beats"], scenes, words, job["duration_seconds"], job.get("language"),
                             captions, template)
