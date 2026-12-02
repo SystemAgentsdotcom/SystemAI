@@ -36,7 +36,7 @@ export default function PasswordGate({ onUnlock }: { onUnlock: (password: string
         className="mt-5 w-full rounded-lg border border-line bg-surface-2 px-3 py-2.5 outline-none focus:border-accent"
       />
       {error && <p className="mt-2 text-sm text-danger">{error}</p>}
-      <button disabled={!value || loading} className="mt-4 w-full rounded-lg bg-accent py-2.5 font-medium hover:brightness-110 disabled:opacity-50">
+      <button disabled={!value || loading} className="mt-4 w-full rounded-lg bg-accent text-white py-2.5 font-medium hover:brightness-110 disabled:opacity-50">
         {loading ? "Checking…" : "Sign in"}
       </button>
     </form>

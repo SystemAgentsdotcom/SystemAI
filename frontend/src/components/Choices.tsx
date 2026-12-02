@@ -45,6 +45,17 @@ const PATHS: Record<string, string> = {
   play: "M7 4l13 8-13 8z",
   stop: "M6 6h12v12H6z",
   check: "M5 12l5 5L20 7",
+  mic: "M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3",
+  video: "M3 6h12v12H3zM15 10l6-3v10l-6-3",
+  home: "M3 11l9-7 9 7M5 10v10h14V10M10 20v-6h4v6",
+  x: "M6 6l12 12M18 6L6 18",
+  "arrow-left": "M19 12H5M11 6l-6 6 6 6",
+  download: "M12 4v11M7 10l5 5 5-5M5 20h14",
+  trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13",
+  plus: "M12 5v14M5 12h14",
+  refresh: "M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6",
+  upload: "M12 20V9M7 14l5-5 5 5M5 4h14",
+  type: "M5 6V4h14v2M12 4v16M9 20h6",
 };
 
 export function Icon({ name, className = "size-5" }: { name: string; className?: string }) {
@@ -59,18 +70,18 @@ export function Icon({ name, className = "size-5" }: { name: string; className?:
 
 export function UsePicker({ uses, value, onChange }: { uses: UsePreset[]; value: string; onChange: (u: UsePreset) => void }) {
   return (
-    <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="What is this video for?">
+    <div className="grid gap-2.5 sm:grid-cols-2" role="radiogroup" aria-label="What is this video for?">
       {uses.map((u) => {
         const on = u.id === value;
         return (
           <button key={u.id} type="button" role="radio" aria-checked={on} onClick={() => onChange(u)}
-            className={`flex gap-2.5 rounded-xl border p-2.5 text-left transition ${on ? "border-accent bg-accent/10 ring-1 ring-accent" : "border-line hover:border-muted"}`}>
-            <span className={`grid size-8 shrink-0 place-items-center rounded-lg ${on ? "bg-accent text-white" : "bg-surface-2 text-muted"}`}>
-              <Icon name={u.icon} className="size-4" />
+            className={`flex items-center gap-3.5 rounded-2xl border bg-surface p-4 text-left transition ${on ? "border-accent ring-2 ring-accent/25" : "border-line hover:border-foreground/25"}`}>
+            <span className={`grid size-10 shrink-0 place-items-center rounded-xl transition ${on ? "bg-accent text-white" : "bg-surface-2 text-foreground"}`}>
+              <Icon name={u.icon} className="size-[18px]" />
             </span>
             <span className="min-w-0">
-              <span className="block text-sm font-medium leading-tight">{u.name}</span>
-              <span className="mt-0.5 block text-[11px] leading-tight text-muted">{u.description}</span>
+              <span className="block font-semibold leading-tight">{u.name}</span>
+              <span className="mt-0.5 block text-sm leading-snug text-muted">{u.description}</span>
             </span>
           </button>
         );
@@ -84,19 +95,23 @@ export function UsePicker({ uses, value, onChange }: { uses: UsePreset[]; value:
 const SERIF = new Set(["luxury", "minimal"]);
 
 /** A tiny 9:16 frame drawn in the style's colours and type, so people see the look before choosing. */
-export function StyleThumb({ style, className = "" }: { style: StylePreset; className?: string }) {
+/** A 9:16 frame drawn in the style's colours and type, so people see the look before choosing.
+ *  `headline` shows the person's own words when there are any. */
+export function StyleThumb({ style, headline, className = "" }: { style: StylePreset; headline?: string; className?: string }) {
   const [bg, text, accent, accent2] = style.colors;
   const serif = SERIF.has(style.id);
   const upper = style.id === "bold";
-  // Sizes in cqw (share of the thumbnail width), so the preview looks the same at any card size.
+  const words = (headline || "Sell faster").trim().split(/\s+/).slice(0, 5);
+  const last = words.length > 1 ? words.pop() : null;
+  // Sizes in cqw (share of the frame width), so the preview looks the same at any size.
   return (
-    <div className={`relative aspect-[9/16] overflow-hidden rounded-lg ${className}`} style={{ background: bg, containerType: "inline-size" }} aria-hidden>
-      <div className="absolute -left-1/4 -top-1/4 size-3/4 rounded-full blur-xl" style={{ background: accent, opacity: style.light ? 0.18 : 0.5 }} />
-      <p className="absolute inset-x-[10%] top-[16%] leading-[1.05]" style={{ color: text, fontFamily: serif ? "Georgia, 'Times New Roman', serif" : "inherit",
-        fontWeight: 800, fontSize: upper ? "15cqw" : "17cqw", textTransform: upper ? "uppercase" : "none" }}>
-        Sell<br /><span style={{ color: accent, fontStyle: serif ? "italic" : "normal" }}>faster</span>
+    <div className={`relative aspect-[9/16] overflow-hidden ${className}`} style={{ background: bg, containerType: "inline-size" }} aria-hidden>
+      <div className="absolute -left-1/4 -top-1/4 size-3/4 rounded-full blur-2xl" style={{ background: accent, opacity: style.light ? 0.18 : 0.5 }} />
+      <p className="absolute inset-x-[10%] top-[16%] break-words leading-[1.05]" style={{ color: text, fontFamily: serif ? "Georgia, 'Times New Roman', serif" : "inherit",
+        fontWeight: 800, fontSize: words.join(" ").length > 14 ? "12cqw" : upper ? "15cqw" : "17cqw", textTransform: upper ? "uppercase" : "none" }}>
+        {words.join(" ")}{last && <> <span style={{ color: accent, fontStyle: serif ? "italic" : "normal" }}>{last}</span></>}
       </p>
-      <div className="absolute inset-x-[14%] top-[50%] flex h-[20%] items-end gap-[8%]">
+      <div className="absolute inset-x-[14%] top-[54%] flex h-[18%] items-end gap-[8%]">
         {[45, 70, 100].map((h, i) => (
           <div key={i} className="flex-1" style={{ height: `${h}%`, background: i === 2 ? accent : accent2, opacity: i === 2 ? 1 : 0.55,
             borderRadius: upper ? "1cqw" : "3cqw" }} />
@@ -104,8 +119,8 @@ export function StyleThumb({ style, className = "" }: { style: StylePreset; clas
       </div>
       <div className="absolute inset-x-[12%] bottom-[8%] rounded text-center" style={{ padding: "1.5cqw 0",
         background: style.light ? "rgba(255,255,255,0.85)" : upper ? "transparent" : "rgba(0,0,0,0.45)",
-        color: style.light ? text : "#fff", fontSize: "9cqw", fontWeight: 700, textTransform: upper ? "uppercase" : "none" }}>
-        the <span style={{ color: accent }}>best</span>
+        color: style.light ? text : "#fff", fontSize: "8cqw", fontWeight: 700, textTransform: upper ? "uppercase" : "none" }}>
+        the <span style={{ color: accent }}>best</span> time
       </div>
     </div>
   );
@@ -115,15 +130,15 @@ export function StylePicker({ styles, value, onChange, compact = false, disabled
   styles: StylePreset[]; value: string; onChange: (id: string) => void; compact?: boolean; disabled?: boolean;
 }) {
   return (
-    <div className={`grid gap-2 ${compact ? "grid-cols-5" : "grid-cols-3 sm:grid-cols-5"}`} role="radiogroup" aria-label="Look">
+    <div className={`grid ${compact ? "grid-cols-5 gap-2.5" : "grid-cols-3 gap-4 sm:grid-cols-5"}`} role="radiogroup" aria-label="Look">
       {styles.map((s) => {
         const on = s.id === value;
         return (
           <button key={s.id} type="button" role="radio" aria-checked={on} disabled={disabled} onClick={() => onChange(s.id)} title={s.description}
-            className={`group rounded-xl border p-1.5 text-left transition disabled:cursor-not-allowed disabled:opacity-50 ${on ? "border-accent ring-1 ring-accent" : "border-line hover:border-muted"}`}>
-            <StyleThumb style={s} />
-            <span className="mt-1.5 flex items-center gap-1 px-0.5 text-xs font-medium">
-              {on && <Icon name="check" className="size-3 text-accent" />}
+            className="group text-left disabled:cursor-not-allowed disabled:opacity-50">
+            <StyleThumb style={s} className={`rounded-xl transition ${on ? "ring-2 ring-accent ring-offset-2 ring-offset-background" : "ring-1 ring-line group-hover:ring-foreground/30"}`} />
+            <span className={`mt-2 flex items-center gap-1 text-sm ${on ? "font-semibold" : "text-muted"}`}>
+              {on && <Icon name="check" className="size-3.5 text-accent" />}
               {s.name}
             </span>
           </button>
@@ -160,33 +175,22 @@ export function VoicePicker({ voices, value, onChange }: { voices: VoicePreset[]
   };
 
   return (
-    <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Voice">
+    <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3" role="radiogroup" aria-label="Voice">
       {voices.map((v) => {
         const on = v.id === value;
         return (
-          <div key={v.id} className={`flex items-center gap-2 rounded-xl border p-2 transition ${on ? "border-accent bg-accent/10 ring-1 ring-accent" : "border-line hover:border-muted"}`}>
+          <div key={v.id} className={`flex items-center gap-2 rounded-2xl border bg-surface py-2.5 pl-3.5 pr-2.5 transition ${on ? "border-accent ring-2 ring-accent/25" : "border-line hover:border-foreground/25"}`}>
             <button type="button" role="radio" aria-checked={on} onClick={() => onChange(v.id)} className="min-w-0 flex-1 text-left">
-              <span className="block text-sm font-medium leading-tight">{v.name}</span>
-              <span className="block truncate text-[11px] leading-tight text-muted">{v.description}</span>
+              <span className="block text-sm font-semibold leading-tight">{v.name}</span>
+              <span className="block truncate text-xs leading-tight text-muted">{v.description}</span>
             </button>
             <button type="button" onClick={() => toggle(v.id)} aria-label={`Listen to ${v.name}`}
-              className="grid size-7 shrink-0 place-items-center rounded-full bg-surface-2 text-muted hover:text-foreground">
+              className={`grid size-8 shrink-0 place-items-center rounded-full transition ${playing === v.id ? "bg-accent text-white" : "bg-surface-2 text-foreground hover:bg-line"}`}>
               {loading === v.id ? <span className="size-3 animate-spin rounded-full border-2 border-muted border-t-transparent" /> : <Icon name={playing === v.id ? "stop" : "play"} className="size-3.5" />}
             </button>
           </div>
         );
       })}
-    </div>
-  );
-}
-
-/** Numbered step heading used in the create form. */
-export function Step({ n, title, hint }: { n: number; title: string; hint?: string }) {
-  return (
-    <div className="mt-6 flex items-baseline gap-2">
-      <span className="grid size-5 shrink-0 place-items-center rounded-full bg-accent/20 text-[11px] font-bold text-accent">{n}</span>
-      <span className="text-sm font-semibold">{title}</span>
-      {hint && <span className="text-xs text-muted">{hint}</span>}
     </div>
   );
 }

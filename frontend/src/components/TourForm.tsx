@@ -26,7 +26,7 @@ const FALLBACK_SETTINGS: TourSettings = {
 };
 
 export const field = "w-full rounded-lg border border-line bg-surface-2 px-3 py-2 text-sm outline-none focus:border-accent";
-const label = "text-xs font-medium uppercase tracking-wide text-muted";
+const label = "text-sm font-semibold";
 
 /** Length of the finished tour in seconds (transitions that overlap shorten it). */
 export const tourLength = (shots: { duration: number }[], s: TourSettings) => {
@@ -424,7 +424,7 @@ export default function TourForm({ password, onCreated }: { password: string; on
 
       <button
         disabled={!items.length || uploading}
-        className="mt-5 w-full rounded-xl bg-gradient-to-r from-accent to-[#6d5cf6] py-3 font-semibold shadow-lg shadow-accent/25 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
+        className="mt-5 w-full rounded-full bg-foreground py-3.5 font-semibold text-white transition hover:bg-foreground/85 disabled:cursor-not-allowed disabled:opacity-30"
       >
         {uploading ? `Uploading… ${Math.round((upload ?? 0) * 100)}%` : "Create property tour"}
       </button>

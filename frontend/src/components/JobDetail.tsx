@@ -76,7 +76,7 @@ function ProposalBox({ proposal, busy, onApply, onDiscard }: { proposal: Proposa
   if (proposal.status !== "ready") return null;
   return (
     <div className="mt-4 rounded-xl border border-line bg-surface-2 p-4">
-      <p className="text-xs font-medium uppercase tracking-wide text-muted">{proposal.label ? `${proposal.label}: what will change` : "Proposed changes"}</p>
+      <p className="text-sm font-semibold text-foreground">{proposal.label ? `${proposal.label}: what will change` : "Proposed changes"}</p>
       {proposal.changes && proposal.changes.length > 0 ? (
         <ul className="mt-2 space-y-1.5 text-sm">
           {proposal.changes.map((c, i) => <li key={i} className="flex gap-2"><span className="text-accent">•</span>{c}</li>)}
@@ -85,7 +85,7 @@ function ProposalBox({ proposal, busy, onApply, onDiscard }: { proposal: Proposa
         <p className="mt-2 text-sm text-muted">The AI did not find anything to change. Try another option.</p>
       )}
       <div className="mt-4 flex gap-2">
-        <button onClick={onApply} disabled={busy || !proposal.changes?.length} className="flex-1 rounded-lg bg-accent py-2 text-sm font-semibold hover:brightness-110 disabled:opacity-40">
+        <button onClick={onApply} disabled={busy || !proposal.changes?.length} className="flex-1 rounded-lg bg-accent text-white py-2 text-sm font-semibold hover:brightness-110 disabled:opacity-40">
           Apply & render
         </button>
         <button onClick={onDiscard} className="rounded-lg border border-line px-4 py-2 text-sm hover:bg-surface">Discard</button>
@@ -144,14 +144,14 @@ function QuickChanges({ job, password, plannerAi, onChanged }: { job: Job; passw
 
   return (
     <div>
-      <p className="text-xs font-medium uppercase tracking-wide text-muted">Look</p>
-      <p className="mt-1 text-xs text-muted">Tap a look to remake this video in it. Your scenes stay the same.</p>
+      <h3 className="font-semibold">Look</h3>
+      <p className="mt-0.5 text-sm text-muted">Remakes the video in a new style.</p>
       <div className="mt-2">
         <StylePicker styles={presets.styles} value={job.template} compact disabled={disabled} onChange={(id) => id !== job.template && restyle({ template: id })} />
       </div>
 
-      <p className="mt-6 text-xs font-medium uppercase tracking-wide text-muted">Quick fixes</p>
-      {aiOff && <p className="mt-1 text-xs text-amber-400">AI changes need an AI key on the server (a free Gemini key works). Look and subtitle changes still work.</p>}
+      <h3 className="mt-8 font-semibold">Quick fixes</h3>
+      {aiOff && <p className="mt-0.5 text-sm text-amber-700">These need an AI key on the server. Look and subtitles still work.</p>}
       <div className="mt-2 grid grid-cols-2 gap-2">
         {actions.map((a) => {
           const isCaptions = a.kind === "captions";
@@ -159,8 +159,8 @@ function QuickChanges({ job, password, plannerAi, onChanged }: { job: Job; passw
           return (
             <button key={a.id} type="button" disabled={off}
               onClick={() => (isCaptions ? restyle({ captions: !(job.captions ?? true) }) : quick(a.id))}
-              className="flex items-center gap-2 rounded-xl border border-line px-3 py-2.5 text-left text-sm transition hover:border-accent hover:bg-accent/5 disabled:cursor-not-allowed disabled:opacity-40">
-              <Icon name={a.icon} className="size-4 shrink-0 text-accent" />
+              className="flex items-center gap-2.5 rounded-2xl border border-line px-3.5 py-3 text-left text-sm font-medium transition hover:border-foreground/30 hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40">
+              <Icon name={a.icon} className="size-4 shrink-0" />
               <span className="leading-tight">{isCaptions ? (job.captions ?? true ? "Turn subtitles off" : "Turn subtitles on") : a.label}</span>
             </button>
           );
@@ -172,18 +172,18 @@ function QuickChanges({ job, password, plannerAi, onChanged }: { job: Job; passw
 
       {plan && (
         <>
-          <p className="mt-6 text-xs font-medium uppercase tracking-wide text-muted">Change one scene</p>
-          <p className="mt-1 text-xs text-muted">Don&apos;t like a moment? Let AI try something else for just that scene.</p>
+          <h3 className="mt-8 font-semibold">Change one scene</h3>
+          <p className="mt-0.5 text-sm text-muted">AI tries something new for that moment only.</p>
           <ul className="mt-2 space-y-1.5">
             {plan.scenes.map((sc, i) => (
-              <li key={i} className="flex items-center gap-3 rounded-xl border border-line px-3 py-2">
-                <span className="w-9 shrink-0 font-mono text-[11px] text-muted">{fmtTime(plan.beats[i]?.start ?? 0)}</span>
+              <li key={i} className="flex items-center gap-3 rounded-2xl border border-line px-3.5 py-2.5">
+                <span className="w-9 shrink-0 text-xs tabular-nums text-muted">{fmtTime(plan.beats[i]?.start ?? 0)}</span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm">{sc.layout === "speaker" || sc.layout === "cutaway" ? `“${plan.beats[i]?.text ?? ""}”` : sc.headline || plan.beats[i]?.text}</span>
                   <span className="block text-[11px] text-muted">{th ? LAYOUT_NAMES[sc.layout ?? "speaker"].replace(" (graphic on top)", "").replace(" (B-roll)", "") : SCENE_TYPE_NAMES[sc.type]}</span>
                 </span>
                 <button type="button" disabled={disabled || aiOff} onClick={() => quick("scene", i + 1)} title="Try something else for this scene"
-                  className="flex shrink-0 items-center gap-1 rounded-lg border border-line px-2 py-1 text-xs hover:border-accent disabled:opacity-40">
+                  className="flex shrink-0 items-center gap-1.5 rounded-full bg-surface-2 px-3 py-1.5 text-xs font-semibold hover:bg-line disabled:opacity-40">
                   <Icon name="shuffle" className="size-3.5" /> Try another
                 </button>
               </li>
@@ -264,7 +264,7 @@ function AskAi({ job, password, plannerAi, onApplied }: { job: Job; password: st
         <button
           onClick={start}
           disabled={locked || busy || text.trim().length < 3 || proposal.status === "thinking"}
-          className="mt-4 w-full rounded-xl bg-accent py-2.5 text-sm font-semibold hover:brightness-110 disabled:opacity-40"
+          className="mt-4 w-full rounded-xl bg-accent text-white py-2.5 text-sm font-semibold hover:brightness-110 disabled:opacity-40"
         >
           {proposal.status === "thinking" ? "AI is preparing the changes… (about 1–2 min)" : "Preview changes"}
         </button>
@@ -283,14 +283,14 @@ function CheckReport({ checks }: { checks: Check[] | null }) {
   const warnings = checks.filter((c) => c.level === "warn").length;
   return (
     <div className="mt-6">
-      <p className="text-xs font-medium uppercase tracking-wide text-muted">
+      <p className="text-sm font-semibold text-foreground">
         Automatic check{" "}
-        <span className={warnings ? "text-amber-400" : "text-success"}>· {warnings ? `${warnings} to look at` : "all good"}</span>
+        <span className={warnings ? "text-amber-600" : "text-success"}>· {warnings ? `${warnings} to look at` : "all good"}</span>
       </p>
       <ul className="mt-2 space-y-1.5">
         {checks.map((c, i) => (
           <li key={i} className="flex gap-2 text-xs leading-snug">
-            <span className={`mt-0.5 grid size-4 shrink-0 place-items-center rounded-full text-[10px] font-bold ${c.level === "ok" ? "bg-success/20 text-success" : "bg-amber-400/20 text-amber-400"}`}>
+            <span className={`mt-0.5 grid size-4 shrink-0 place-items-center rounded-full text-[10px] font-bold ${c.level === "ok" ? "bg-success/20 text-success" : "bg-amber-400/20 text-amber-600"}`}>
               {c.level === "ok" ? "✓" : "!"}
             </span>
             <span className="text-muted">{c.text}</span>
@@ -522,7 +522,7 @@ function EditScenes({ job, password, onSaved }: { job: Job; password: string; on
       </div>
       {error && <p className="mt-3 rounded-lg bg-danger/10 px-3 py-2 text-sm text-danger">{error}</p>}
       <div className="sticky bottom-0 mt-4 flex gap-2 bg-surface pt-3">
-        <button onClick={save} disabled={!dirty || busy || locked} className="flex-1 rounded-xl bg-accent py-2.5 text-sm font-semibold hover:brightness-110 disabled:opacity-40">
+        <button onClick={save} disabled={!dirty || busy || locked} className="flex-1 rounded-xl bg-accent text-white py-2.5 text-sm font-semibold hover:brightness-110 disabled:opacity-40">
           Render new version
         </button>
         {dirty && (
@@ -573,14 +573,14 @@ export default function JobDetail({ job, password, plannerAi, onClose, onChanged
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-black/80 backdrop-blur-sm" role="dialog" aria-modal aria-label={job.title} onClick={onClose}>
-      <div className="mx-auto my-6 w-[min(1100px,calc(100%-32px))] rounded-2xl border border-line bg-surface p-5 sm:p-6" onClick={(e) => e.stopPropagation()}>
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-foreground/40 backdrop-blur-sm" role="dialog" aria-modal aria-label={job.title} onClick={onClose}>
+      <div className="mx-auto my-6 w-[min(1100px,calc(100%-32px))] rounded-3xl bg-surface p-5 shadow-2xl sm:my-10 sm:p-8" onClick={(e) => e.stopPropagation()}>
         <div className="mb-5 flex items-start justify-between gap-4">
           <div className="min-w-0">
-            <h2 className="truncate text-lg font-semibold">{job.title}</h2>
-            <p className="text-xs text-muted">{isVideoTour ? `Video tour · ${job.clips ?? 0} video${job.clips === 1 ? "" : "s"} · ${job.scenes ?? 0} cuts` : isTour ? `Property tour · ${job.photos ?? 0} photos` : job.mode === "talking_head" ? "Talking head" : "Voice-over"} · version {job.current_version} of {job.versions?.length ?? 0}</p>
+            <h2 className="truncate text-2xl font-bold tracking-tight">{job.title}</h2>
+            <p className="mt-0.5 text-sm text-muted">{isVideoTour ? "Video tour" : isTour ? "Property tour" : job.mode === "talking_head" ? "Talking head" : "Voice-over"}, version {job.current_version}</p>
           </div>
-          <button onClick={onClose} className="rounded-lg px-3 py-1 text-sm text-muted hover:bg-surface-2 hover:text-foreground">Close</button>
+          <button onClick={onClose} aria-label="Close" className="grid size-10 shrink-0 place-items-center rounded-full hover:bg-surface-2"><Icon name="x" className="size-5" /></button>
         </div>
 
         <div className="grid gap-6 lg:grid-cols-[minmax(0,340px)_minmax(0,1fr)]">
@@ -599,27 +599,27 @@ export default function JobDetail({ job, password, plannerAi, onClose, onChanged
               src={mediaUrl(videoUrl) ?? undefined}
               controls
               playsInline
-              className={`${isTour && shown === "horizontal" ? "aspect-video" : "aspect-[9/16]"} w-full rounded-2xl bg-black object-contain`}
+              className={`${isTour && shown === "horizontal" ? "aspect-video" : "aspect-[9/16]"} w-full rounded-2xl bg-foreground object-contain`}
             />
             {working && <div className="mt-3"><ProgressBar job={job} /></div>}
             {job.status === "failed" && job.error && <p className="mt-3 text-xs text-danger">{job.error}</p>}
             {isTour && formats.length > 1 ? (
               <div className="mt-3 grid grid-cols-2 gap-2">
                 {formats.map((f) => (
-                  <a key={f} href={api.downloadUrl(job.id, f)} className={`block rounded-xl py-2.5 text-center text-sm font-semibold ${job.status === "done" ? "bg-accent hover:brightness-110" : "pointer-events-none bg-surface-2 text-muted"}`}>
+                  <a key={f} href={api.downloadUrl(job.id, f)} className={`block rounded-xl py-2.5 text-center text-sm font-semibold ${job.status === "done" ? "bg-foreground text-white hover:bg-foreground/85" : "pointer-events-none bg-surface-2 text-muted"}`}>
                     {f === "vertical" ? "MP4 9:16" : "MP4 16:9"}
                   </a>
                 ))}
               </div>
             ) : (
-              <a href={api.downloadUrl(job.id)} className={`mt-3 block rounded-xl py-2.5 text-center text-sm font-semibold ${job.status === "done" ? "bg-accent hover:brightness-110" : "pointer-events-none bg-surface-2 text-muted"}`}>
+              <a href={api.downloadUrl(job.id)} className={`mt-4 block rounded-full py-3 text-center text-sm font-semibold ${job.status === "done" ? "bg-foreground text-white hover:bg-foreground/85" : "pointer-events-none bg-surface-2 text-muted"}`}>
                 Download MP4
               </a>
             )}
 
             <CheckReport checks={job.versions?.find((v) => v.number === job.current_version)?.checks ?? job.checks ?? null} />
 
-            <p className="mt-6 text-xs font-medium uppercase tracking-wide text-muted">Versions</p>
+            <h3 className="mt-8 font-semibold">Versions</h3>
             <ul className="mt-2 space-y-2">
               {versions.map((v) => (
                 <li key={v.number} className={`flex items-center gap-3 rounded-xl border p-2 ${v.number === job.current_version ? "border-accent bg-accent/10" : "border-line"}`}>
@@ -657,9 +657,9 @@ export default function JobDetail({ job, password, plannerAi, onClose, onChanged
               </>
             ) : (
             <>
-            <div className="mb-4 flex rounded-xl border border-line bg-surface-2 p-1 text-sm">
+            <div className="mb-6 flex rounded-full bg-surface-2 p-1 text-sm">
               {([["quick", "Quick changes"], ["ask", "Ask AI"], ["edit", "Edit scenes"]] as const).map(([id, label]) => (
-                <button key={id} onClick={() => setTab(id)} className={`flex-1 rounded-lg py-1.5 font-medium ${tab === id ? "bg-accent text-white" : "text-muted hover:text-foreground"}`}>
+                <button key={id} onClick={() => setTab(id)} className={`flex-1 rounded-full py-2 font-semibold transition ${tab === id ? "bg-surface text-foreground shadow-sm" : "text-muted hover:text-foreground"}`}>
                   {label}
                 </button>
               ))}

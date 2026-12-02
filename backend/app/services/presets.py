@@ -24,30 +24,30 @@ DEFAULT_STYLE = "modern"
 # brief = extra direction for the AI planner; music applies to talking-head videos.
 USES = [
     {"id": "auto", "name": "Let AI decide", "icon": "sparkles",
-     "description": "A balanced edit for any topic.", "style": "modern", "caption_style": "word", "music": None,
+     "description": "Works for any topic", "style": "modern", "caption_style": "word", "music": None,
      "brief": ""},
     {"id": "promo", "name": "Promote something", "icon": "megaphone",
-     "description": "A product, a listing, an offer. Strong hook, big numbers, clear call to action.",
+     "description": "Products, listings, offers",
      "style": "bold", "caption_style": "word", "music": "bright-horizon",
      "brief": "This is a PROMO video. Open with a bold hook that names the benefit. Show prices, sizes and other numbers "
               "as big number scenes or cards. Keep text very short and punchy. End with a clear call to action."},
     {"id": "tips", "name": "Tips & how-to", "icon": "lightbulb",
-     "description": "Teach something in steps. Lists, icons and key words stand out.",
+     "description": "Teach something step by step",
      "style": "fresh", "caption_style": "phrase", "music": "warm-ambient",
      "brief": "This is an EDUCATIONAL tips video. Use list scenes for steps, icon scenes for ideas, and kinetic scenes for "
               "the key word of each tip. Keep it friendly and easy to follow."},
     {"id": "numbers", "name": "Numbers & report", "icon": "bar-chart-3",
-     "description": "Results, market updates, research. Charts and counters for every figure.",
+     "description": "Charts for every figure",
      "style": "modern", "caption_style": "phrase", "music": "elegant-pulse",
      "brief": "This is a DATA report. Whenever a beat mentions numbers, show them as a stat, bar chart, line chart, donut "
               "or comparison. Use calm kinetic or icon scenes between data scenes."},
     {"id": "story", "name": "Story & testimonial", "icon": "quote",
-     "description": "A personal story or a happy client. Calm, warm, quotes stand out.",
+     "description": "Personal and warm",
      "style": "minimal", "caption_style": "phrase", "music": "warm-ambient",
      "brief": "This is a STORY or TESTIMONIAL. Favour quote and kinetic scenes for emotional lines, few charts, and "
               "keep the speaker on screen most of the time. Warm, sincere tone."},
     {"id": "luxury", "name": "Premium showcase", "icon": "gem",
-     "description": "High-end property, brands and services. Elegant and slow.",
+     "description": "Elegant and high-end",
      "style": "luxury", "caption_style": "phrase", "music": "elegant-pulse",
      "brief": "This is a PREMIUM showcase. Elegant and restrained: few scenes with icons, short refined headlines, "
               "big numbers only for the most impressive figures. Prefer reveal and blur entrances."},

@@ -1,17 +1,17 @@
 @import "tailwindcss";
 
-/* Dark creator-tool palette. */
+/* Light studio palette: cool paper, white surfaces, ink text, one violet accent for "selected". */
 :root {
-  --background: #08080f;
-  --surface: #11111c;
-  --surface-2: #181826;
-  --border: #26263a;
-  --foreground: #f1f0fb;
-  --muted: #9a98b5;
-  --accent: #8b5cf6;
-  --accent-2: #22d3ee;
-  --danger: #f87171;
-  --success: #34d399;
+  --background: #f3f4f6;
+  --surface: #ffffff;
+  --surface-2: #eef0f3;
+  --border: #e1e4ea;
+  --foreground: #121318;
+  --muted: #6b7080;
+  --accent: #5a3cf0;
+  --accent-2: #13b5a6;
+  --danger: #e5484d;
+  --success: #15a05a;
 }
 
 @theme inline {
@@ -25,16 +25,25 @@
   --color-accent-2: var(--accent-2);
   --color-danger: var(--danger);
   --color-success: var(--success);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-jakarta);
 }
 
 body {
-  background:
-    radial-gradient(1200px 600px at 10% -10%, rgba(139, 92, 246, 0.18), transparent 60%),
-    radial-gradient(900px 500px at 110% 10%, rgba(34, 211, 238, 0.1), transparent 60%),
-    var(--background);
+  background: var(--background);
   color: var(--foreground);
-  font-family: var(--font-geist-sans), system-ui, sans-serif;
-  color-scheme: dark;
+  font-family: var(--font-jakarta), system-ui, sans-serif;
+  color-scheme: light;
+  -webkit-font-smoothing: antialiased;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }
