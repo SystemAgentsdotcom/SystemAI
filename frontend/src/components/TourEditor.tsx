@@ -107,7 +107,7 @@ export default function TourEditor({ job, password, onSaved }: { job: Job; passw
 
       {error && <p className="mt-3 rounded-lg bg-danger/10 px-3 py-2 text-sm text-danger">{error}</p>}
       <div className="sticky bottom-0 mt-4 flex gap-2 bg-surface pt-3">
-        <button onClick={save} disabled={!dirty || busy || locked} className="flex-1 rounded-xl bg-accent py-2.5 text-sm font-semibold hover:brightness-110 disabled:opacity-40">
+        <button onClick={save} disabled={!dirty || busy || locked} className="flex-1 rounded-xl bg-accent text-white py-2.5 text-sm font-semibold hover:brightness-110 disabled:opacity-40">
           Render new version
         </button>
         {dirty && (

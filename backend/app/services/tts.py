@@ -26,12 +26,12 @@ MAX_SCRIPT_CHARS = int(os.getenv("MAX_SCRIPT_CHARS", "4000"))  # about 4-5 minut
 
 # The voices offered on the website: id → (name, description, Kokoro language code).
 VOICES = {
-    "af_heart": ("Hannah", "Warm, friendly woman · US", "en-us"),
-    "af_bella": ("Bella", "Bright, energetic woman · US", "en-us"),
-    "am_michael": ("Michael", "Calm, confident man · US", "en-us"),
-    "am_puck": ("Parker", "Upbeat, lively man · US", "en-us"),
-    "bf_emma": ("Emma", "Clear, polished woman · UK", "en-gb"),
-    "bm_george": ("George", "Deep, trustworthy man · UK", "en-gb"),
+    "af_heart": ("Hannah", "Warm, friendly (US)", "en-us"),
+    "af_bella": ("Bella", "Bright, energetic (US)", "en-us"),
+    "am_michael": ("Michael", "Calm, confident (US)", "en-us"),
+    "am_puck": ("Parker", "Upbeat, lively (US)", "en-us"),
+    "bf_emma": ("Emma", "Clear, polished (UK)", "en-gb"),
+    "bm_george": ("George", "Deep, trustworthy (UK)", "en-gb"),
 }
 DEFAULT_VOICE = "af_heart"
 SPEEDS = {"slow": 0.9, "normal": 1.0, "fast": 1.12}

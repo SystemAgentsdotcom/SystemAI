@@ -10,7 +10,7 @@ import { field } from "./TourForm";
 
 const MAX_MB = 2048;
 const MAX_MUSIC_MB = 50;
-const label = "text-xs font-medium uppercase tracking-wide text-muted";
+const label = "text-sm font-semibold";
 const FALLBACK: VideoTourSettings = {
   style: "reel",
   formats: ["vertical"],
@@ -279,7 +279,7 @@ export default function VideoTourForm({ password, onCreated }: { password: strin
 
       <button
         disabled={!clips.length || uploading}
-        className="mt-5 w-full rounded-xl bg-gradient-to-r from-accent to-[#6d5cf6] py-3 font-semibold shadow-lg shadow-accent/25 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
+        className="mt-5 w-full rounded-full bg-foreground py-3.5 font-semibold text-white transition hover:bg-foreground/85 disabled:cursor-not-allowed disabled:opacity-30"
       >
         {uploading ? `Uploading… ${Math.round((upload ?? 0) * 100)}%` : "Create video tour"}
       </button>
