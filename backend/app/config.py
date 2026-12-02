@@ -30,11 +30,13 @@ OLLAMA_URL = os.getenv("OLLAMA_URL", "http://127.0.0.1:11434")
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen3:4b")
 
 # ---------- AI for scene planning and revisions (app/services/llm.py)
-# Free cloud AI: set ONE of these keys (no payment needed). The first one found is used.
-#   GEMINI_API_KEY (Google AI Studio), GROQ_API_KEY (console.groq.com), OPENROUTER_API_KEY (openrouter.ai)
+# Free cloud AI: set one or more of these keys (no payment needed). The first one found is used,
+# the others are backups when it is busy.
+#   GROQ_API_KEY (console.groq.com), GEMINI_API_KEY (Google AI Studio), OPENROUTER_API_KEY (openrouter.ai)
 # Or set AI_PROVIDER=custom|openai with AI_BASE_URL + AI_API_KEY for any OpenAI-compatible service.
 # AI_PROVIDER=ollama forces the local model. Without any key the local Ollama model is used.
-_KEYS = {"gemini": "GEMINI_API_KEY", "groq": "GROQ_API_KEY", "openrouter": "OPENROUTER_API_KEY", "openai": "OPENAI_API_KEY"}
+# Order = preference: Groq first (fast, free, rarely overloaded), then Gemini. The others become backups.
+_KEYS = {"groq": "GROQ_API_KEY", "gemini": "GEMINI_API_KEY", "openrouter": "OPENROUTER_API_KEY", "openai": "OPENAI_API_KEY"}
 AI_PROVIDER = os.getenv("AI_PROVIDER", "").strip().lower()
 AI_API_KEY = os.getenv("AI_API_KEY", "").strip()
 if not AI_PROVIDER:

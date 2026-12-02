@@ -42,8 +42,8 @@ Scene planning and the quick changes use a **free cloud AI** when a key is set i
 
 | Key | Provider | Get it |
 |---|---|---|
-| `GEMINI_API_KEY` (recommended) | Google Gemini, model `gemini-flash-latest` | https://aistudio.google.com/apikey |
-| `GROQ_API_KEY` | Groq, model `openai/gpt-oss-120b` | https://console.groq.com/keys |
+| `GROQ_API_KEY` (used first when set) | Groq, model `openai/gpt-oss-120b` | https://console.groq.com/keys |
+| `GEMINI_API_KEY` | Google Gemini, model `gemini-flash-latest` | https://aistudio.google.com/apikey |
 | `OPENROUTER_API_KEY` | OpenRouter free models (`openrouter/free`) | https://openrouter.ai/keys |
 
 `AI_MODEL` picks another model of the same provider; `AI_PROVIDER=custom` with `AI_BASE_URL` + `AI_API_KEY`
