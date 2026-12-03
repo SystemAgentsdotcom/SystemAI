@@ -20,6 +20,8 @@
     "8000": { "label": "Website", "onAutoForward": "openBrowser" }
   },
   "customizations": {
-    "codespaces": { "openFiles": ["docs/codespaces.md"] }
+    "codespaces": { "openFiles": ["docs/codespaces.md"] },
+    // Lets .vscode/tasks.json start "Keep codespace awake" by itself (scripts/codespace-keep-awake.sh).
+    "vscode": { "settings": { "task.allowAutomaticTasks": "on" } }
   }
 }

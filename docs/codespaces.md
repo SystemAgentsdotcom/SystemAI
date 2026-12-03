@@ -67,6 +67,14 @@ git fetch && git reset --hard @{u} && bash scripts/codespace-start.sh
 
 Open https://github.com/settings/codespaces:
 - **Default idle timeout:** `240` minutes, so the codespace does not stop in the middle of a long render.
+
+**Staying on while others use the website:** people visiting the website do not count as activity for
+GitHub, so on its own the codespace would stop after its idle timeout. When the codespace opens in the
+browser, a terminal named **Keep codespace awake** starts by itself (`scripts/codespace-keep-awake.sh`) and
+keeps it on for **4 hours** (longer while a video is still being made). Leave the codespace tab open and the
+computer awake. Stop it early with **Ctrl+C** in that terminal. Codespaces variables: `KEEP_AWAKE=0` turns it
+off, `KEEP_AWAKE_HOURS=8` changes the limit (`0` = no limit). Every hour it runs uses the free quota.
+If VS Code asks whether to allow automatic tasks, choose **Allow**.
 - **Default retention period:** a codespace that is not opened during this period is **deleted together with
   its videos** (30 days by default). Open the codespace at least once before that period ends.
 

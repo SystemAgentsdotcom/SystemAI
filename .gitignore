@@ -21,7 +21,8 @@ LINK-WEBSITE.txt
 # OS / editor
 .DS_Store
 Thumbs.db
-.vscode/
+.vscode/*
+!.vscode/tasks.json
 
 # Preview renders
 *.mp4

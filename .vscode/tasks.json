@@ -1,0 +1,16 @@
+{
+  // Runs scripts/codespace-keep-awake.sh in its own terminal every time the codespace opens,
+  // so the codespace does not stop by itself while people use the website.
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Keep codespace awake",
+      "type": "shell",
+      "command": "bash scripts/codespace-keep-awake.sh",
+      "isBackground": true,
+      "problemMatcher": [],
+      "presentation": { "reveal": "silent", "panel": "dedicated", "echo": false },
+      "runOptions": { "runOn": "folderOpen" }
+    }
+  ]
+}
