@@ -80,6 +80,15 @@ fi
 if command -v ollama >/dev/null 2>&1 && ! curl -s -m 2 http://127.0.0.1:11434/api/version >/dev/null; then
   setsid nohup ollama serve >"$LOGS/ollama.log" 2>&1 < /dev/null &
 fi
+# The backup local AI model: download it in the background when it is missing (e.g. after it changed),
+# so the website starts right away. The old qwen3:4b is removed to free disk space.
+LOCAL_MODEL="${OLLAMA_MODEL:-granite4.2:3b}"
+if command -v ollama >/dev/null 2>&1; then
+  (for _ in $(seq 1 30); do curl -s -m 2 http://127.0.0.1:11434/api/version >/dev/null && break; sleep 1; done
+   ollama list 2>/dev/null | grep -q "^${LOCAL_MODEL}" || ollama pull "$LOCAL_MODEL" >>"$LOGS/ollama.log" 2>&1
+   [ "$LOCAL_MODEL" != "qwen3:4b" ] && ollama list 2>/dev/null | grep -q "^qwen3:4b" && ollama rm qwen3:4b >>"$LOGS/ollama.log" 2>&1
+  ) </dev/null >/dev/null 2>&1 &
+fi
 
 pkill -f "uvicorn app.main:app" 2>/dev/null || true
 sleep 1

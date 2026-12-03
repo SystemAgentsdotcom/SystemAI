@@ -77,8 +77,8 @@ if ! curl -s -m 2 http://127.0.0.1:11434/api/version >/dev/null; then
   (nohup ollama serve >/dev/null 2>&1 &)
   sleep 5
 fi
-echo '  Scene planner model qwen3:4b (2.5 GB)...'
-ollama pull qwen3:4b || fail 'Downloading the scene planner model failed.'
+echo '  Backup scene planner model granite4.2:3b (2.2 GB)...'
+ollama pull granite4.2:3b || fail 'Downloading the scene planner model failed.'
 green '  [ok] AI models'
 
 step '6/6 Settings'

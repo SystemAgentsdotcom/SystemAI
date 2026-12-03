@@ -75,8 +75,8 @@ try { Invoke-RestMethod 'http://127.0.0.1:11434/api/version' -TimeoutSec 2 | Out
     Start-Process ollama -ArgumentList 'serve' -WindowStyle Hidden
     Start-Sleep -Seconds 5
 }
-Say '  Scene planner model qwen3:4b (2.5 GB)...'
-ollama pull qwen3:4b
+Say '  Backup scene planner model granite4.2:3b (2.2 GB)...'
+ollama pull granite4.2:3b
 if ($LASTEXITCODE -ne 0) { Fail 'Downloading the scene planner model failed.' }
 Say '  [ok] AI models' Green
 

@@ -19,7 +19,7 @@ Internet ──► Caddy (free HTTPS, optional) ──► app (website + API + r
 | Disk | 40 GB | 100 GB+ |
 | System | Ubuntu 22.04/24.04 or Debian 12, x86-64 or ARM64 | |
 
-Without a GPU the local AI (`qwen3:4b`) still works, just slower: planning the scenes can take
+Without a GPU the local AI (`granite4.2:3b`) still works, just slower: planning the scenes can take
 a few minutes per video. Rendering a 1-minute video takes about 5–15 minutes, depending on the number of cores.
 
 ### Server options
@@ -101,7 +101,7 @@ sudo docker compose up -d
 | `REMOTION_CONCURRENCY` | cores − 1 | Frames rendered at the same time (never more than the cores) |
 | `RENDER_TIMEOUT_MINUTES` | `90` | Renders that take longer are stopped |
 | `MIN_FREE_DISK_MB` | `2048` | Uploads are refused when free disk space is below this |
-| `OLLAMA_PULL` | `qwen3:4b` | AI models to download |
+| `OLLAMA_PULL` | `granite4.2:3b` | AI models to download |
 
 ## Maintenance
 

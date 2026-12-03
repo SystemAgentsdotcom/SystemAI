@@ -59,7 +59,7 @@ install_ai() {
     setsid nohup ollama serve >"$LOGS/ollama.log" 2>&1 < /dev/null &
     for _ in $(seq 1 30); do curl -s -m 2 http://127.0.0.1:11434/api/version >/dev/null && break; sleep 1; done
   fi
-  ollama pull qwen3:4b
+  ollama pull granite4.2:3b
 }
 install_ai || echo "  [!] The local AI could not be installed; the website works without it (run setup again to retry)."
 
