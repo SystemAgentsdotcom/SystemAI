@@ -30,7 +30,7 @@ def _use_cloud(monkeypatch, provider="gemini"):
 def test_cloud_provider_defaults(monkeypatch):
     _use_cloud(monkeypatch, "gemini")
     c = llm._cloud()
-    assert c["base_url"].startswith("https://generativelanguage.googleapis.com") and c["model"] == "gemini-flash-latest"
+    assert c["base_url"].startswith("https://generativelanguage.googleapis.com") and c["model"] == "gemini-4-hydrogen"
     _use_cloud(monkeypatch, "groq")
     assert llm._cloud()["base_url"] == "https://api.groq.com/openai/v1"
     monkeypatch.setattr(llm, "AI_API_KEY", "")
@@ -48,7 +48,7 @@ def test_cloud_answer_is_used(monkeypatch):
     monkeypatch.setattr(llm, "_post", fake_post)
     answer, model = llm.call_json("plan this", {"type": "object"})
     assert answer["scenes"][0]["type"] == "hook"
-    assert model == "gemini:gemini-flash-latest"
+    assert model == "gemini:gemini-4-hydrogen"
     assert sent["url"].endswith("/chat/completions") and sent["key"] == "test-key"
     assert sent["payload"]["messages"][0]["role"] == "system"
 
@@ -208,13 +208,13 @@ def test_busy_model_hands_over_to_a_backup(monkeypatch):
 
     def fake_post(url, key, payload, timeout):
         tried.append(payload["model"])
-        if payload["model"] == "gemini-flash-latest":
+        if payload["model"] == "gemini-4-hydrogen":
             raise urllib.error.HTTPError(url, 503, "busy", {}, io.BytesIO(b"high demand"))
         return {"choices": [{"message": {"content": '{"ok": 1}'}}]}
 
     monkeypatch.setattr(llm, "_post", fake_post)
     answer, model = llm.call_json("x", {})
-    assert answer == {"ok": 1} and model == "gemini:gemini-flash-lite-latest"
-    assert tried == ["gemini-flash-latest"] * 3 + ["gemini-flash-lite-latest"]
+    assert answer == {"ok": 1} and model == "gemini:gemini-flash-latest"
+    assert tried == ["gemini-4-hydrogen"] * 3 + ["gemini-flash-latest"]
     labels = [t["label"] for t in llm._targets()]
-    assert labels[0] == "gemini:gemini-flash-latest" and labels[-1] == "groq:openai/gpt-oss-120b"
+    assert labels[0] == "gemini:gemini-4-hydrogen" and labels[-1] == "groq:openai/gpt-oss-120b"

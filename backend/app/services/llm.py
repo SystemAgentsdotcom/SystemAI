@@ -25,8 +25,10 @@ log = logging.getLogger("llm")
 
 # backups = other free models of the same provider, tried when the main one is busy (HTTP 429/503).
 PROVIDERS = {
-    "gemini": {"base_url": "https://generativelanguage.googleapis.com/v1beta/openai", "model": "gemini-flash-latest",
-               "backups": ["gemini-flash-lite-latest", "gemini-2.5-flash"], "name": "Google Gemini", "key": "GEMINI_API_KEY"},
+    # Gemini 4 Hydrogen: the strongest Gemini model on the free tier (Dec 2026). The newest Flash and
+    # Flash-Lite (also free, higher limits) take over when it is busy or its daily free quota is used up.
+    "gemini": {"base_url": "https://generativelanguage.googleapis.com/v1beta/openai", "model": "gemini-4-hydrogen",
+               "backups": ["gemini-flash-latest", "gemini-flash-lite-latest"], "name": "Google Gemini", "key": "GEMINI_API_KEY"},
     "groq": {"base_url": "https://api.groq.com/openai/v1", "model": "openai/gpt-oss-120b",
              "backups": ["llama-3.3-70b-versatile"], "name": "Groq", "key": "GROQ_API_KEY"},
     "openrouter": {"base_url": "https://openrouter.ai/api/v1", "model": "openrouter/free", "backups": [],
