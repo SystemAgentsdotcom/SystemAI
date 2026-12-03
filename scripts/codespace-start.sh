@@ -39,6 +39,12 @@ fi
 if git -C "$ROOT" rev-parse --abbrev-ref '@{u}' >/dev/null 2>&1; then
   echo "Checking GitHub for a newer version..."
   BEFORE=$(git -C "$ROOT" rev-parse HEAD 2>/dev/null)
+  # Edits made inside the codespace to tracked files (an opened README, a line-ending change) would
+  # block the update forever; they are put aside with "git stash" (get them back: git stash pop).
+  if [ -n "$(git -C "$ROOT" status --porcelain --untracked-files=no 2>/dev/null)" ]; then
+    git -C "$ROOT" stash push -q -m "auto-update $(date '+%Y-%m-%d %H:%M')" 2>>"$LOGS/update.log" \
+      && echo "  Local edits put aside (git stash list) so the update can go ahead."
+  fi
   if timeout 120 git -C "$ROOT" pull --ff-only -q 2>"$LOGS/update.log"; then
     # Updated: continue with the new version of this script (once).
     if [ "$(git -C "$ROOT" rev-parse HEAD 2>/dev/null)" != "$BEFORE" ] && [ -z "${AIVG_UPDATED:-}" ]; then
