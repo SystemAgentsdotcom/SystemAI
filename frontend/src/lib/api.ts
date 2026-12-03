@@ -235,7 +235,7 @@ export type Health = {
   status: string;
   password_required: boolean;
   planner_ai: boolean;
-  /** Which AI plans the scenes, e.g. "gemini:gemini-flash-latest", "ollama:qwen3:4b" or "rules". */
+  /** Which AI plans the scenes, e.g. "gemini:gemini-flash-latest", "ollama:granite4.2:3b" or "rules". */
   planner_model?: string;
   /** Finished videos are deleted this many days after their last change (0 = never). */
   retention_days?: number;

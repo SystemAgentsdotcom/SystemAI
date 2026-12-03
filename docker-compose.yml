@@ -20,7 +20,7 @@ services:
     environment:
       APP_PASSWORD: ${APP_PASSWORD:?Set APP_PASSWORD in .env}
       OLLAMA_URL: http://ollama:11434
-      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3:4b}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-granite4.2:3b}
       # Free cloud AI for scene planning (see deploy/.env.example). Empty = local Ollama only.
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GROQ_API_KEY: ${GROQ_API_KEY:-}
@@ -61,7 +61,7 @@ services:
     restart: "no"
     environment:
       OLLAMA_HOST: http://ollama:11434
-      MODELS: ${OLLAMA_PULL:-qwen3:4b}
+      MODELS: ${OLLAMA_PULL:-granite4.2:3b}
     entrypoint: ["sh", "-c", "for m in $$MODELS; do echo \"pulling $$m\"; ollama pull $$m || exit 1; done"]
     depends_on:
       ollama:

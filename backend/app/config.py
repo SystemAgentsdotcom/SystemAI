@@ -27,7 +27,8 @@ _lang = os.getenv("WHISPER_LANGUAGE", "en").strip().lower()
 WHISPER_LANGUAGE = None if _lang in ("", "auto") else _lang
 
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://127.0.0.1:11434")
-OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen3:4b")
+# Local last-resort AI (Ollama). IBM Granite 4.2 3B: Apache 2.0, strong at JSON output, 2.2 GB.
+OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "granite4.2:3b")
 
 # ---------- AI for scene planning and revisions (app/services/llm.py)
 # Free cloud AI: set one or more of these keys (no payment needed). The first one found is used,

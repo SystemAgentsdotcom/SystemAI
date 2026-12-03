@@ -58,7 +58,7 @@ whose key is also set. Only when all of them fail is the local Ollama model used
    is known; words get their times from that, and Whisper is skipped.
 1. **Audio** (FFmpeg + faster-whisper): transcribed with per-word timestamps, then cut into 3–9 s beats.
 2. **PDF data** (PyMuPDF, optional): number facts and tables only; the PDF itself is never shown.
-3. **Scene planner** (free cloud AI, else local Ollama `qwen3:4b`; see "The AI" above): picks one scene per
+3. **Scene planner** (free cloud AI, else local Ollama `granite4.2:3b`; see "The AI" above): picks one scene per
    beat: hook, kinetic, stat, bar/line chart, donut, comparison, list, icon, quote, outro, following the
    chosen video type. Every number shown must be spoken in that beat or come from the PDF; otherwise the
    scene is downgraded. Without any AI a rule-based planner is used.
