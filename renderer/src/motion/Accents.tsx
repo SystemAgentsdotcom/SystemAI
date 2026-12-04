@@ -5,7 +5,7 @@ import { DrawIcon } from "./icons";
 import type { Accent } from "./types";
 import { CLAMP, EASE } from "./util";
 
-const lum = (hex: string) => {
+export const lum = (hex: string) => {
   const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
   if (!m) return 0;
   const n = parseInt(m[1], 16);

@@ -30,12 +30,20 @@ export const SceneFrame: React.FC<{ dur: number; isFirst: boolean; isLast: boole
   const frame = useCurrentFrame();
   const enter = isFirst ? 1 : interpolate(frame, [0, TRANSITION + 6], [0, 1], { ...CLAMP, easing: EASE });
   const exit = isLast ? 0 : interpolate(frame, [dur - 2, dur + TRANSITION - 2], [0, 1], { ...CLAMP, easing: Easing.inOut(Easing.quad) });
-  const push = interpolate(frame, [0, dur + TRANSITION], [1, 1.02], CLAMP);
+  // A slow camera push while on screen, then a "zoom-through" exit: the scene grows and blurs away
+  // while the next one settles in from slightly smaller.
+  const push = interpolate(frame, [0, dur + TRANSITION], [1, 1.035], CLAMP);
+  const inScale = isFirst ? 1 : interpolate(enter, [0, 1], [0.94, 1]);
   const inStyle = entranceStyle(motion, enter);
+  const blur = exit > 0.01 ? exit * 14 : enter < 0.99 ? (1 - enter) * 10 : 0;
   return (
-    <AbsoluteFill style={{ opacity: 1 - exit, transform: `translateY(${-exit * 24}px) scale(${push})` }}>
+    <AbsoluteFill style={{
+      opacity: 1 - exit,
+      transform: `scale(${push * inScale * (1 + exit * 0.12)})`,
+      filter: blur > 0.2 ? `blur(${blur}px)` : undefined,
+    }}>
       <AbsoluteFill style={inStyle}>
-        <AbsoluteFill style={{ padding: "210px 80px 440px", display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "center" }}>
+        <AbsoluteFill style={{ padding: "190px 70px 420px", display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "center" }}>
           {children}
         </AbsoluteFill>
       </AbsoluteFill>
