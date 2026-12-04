@@ -38,7 +38,8 @@ def _load_wav_16k(path: Path):
 # Whisper leaves out filler sounds ("um", "eh") unless the prompt shows them: these example lines
 # make it write them down, so talking-head clean-up can cut them.
 VERBATIM_PROMPTS = {
-    "en": "Umm, let me think like, hmm... Okay, here's what I'm, like, thinking.",
+    # Also shows repeated and broken-off words ("I- I", "th- the"), which cuts.py removes.
+    "en": "Umm, let me think like, hmm... Okay, I- I mean, th- the house is, uh, here's what I'm, like, thinking.",
     "id": "Eh, jadi, em... ya, gini, eee, rumah ini, hmm, punya tiga kamar.",
 }
 

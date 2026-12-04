@@ -157,9 +157,12 @@ def find_silences(wav_16k: Path, min_length: float = 0.25) -> list[tuple[float, 
     frames = samples[: n * hop].reshape(n, hop)
     db = 20 * np.log10(np.sqrt((frames ** 2).mean(axis=1)) + 1e-9)
     floor, speech = np.percentile(db, 10), np.percentile(db, 90)
-    if speech - floor < 10:  # no clear difference between talking and silence: don't guess
+    contrast = speech - floor
+    if contrast < 6:  # no clear difference between talking and silence: don't guess
         return []
-    quiet = db < floor + max(6.0, 0.3 * (speech - floor))
+    # A clean recording: well above the noise floor. A noisy one (room tone, air conditioning): halfway,
+    # so soft speech is not taken for a pause (word starts are also protected, see cuts.WORD_GUARD).
+    quiet = db < floor + (max(6.0, 0.3 * contrast) if contrast >= 10 else 0.5 * contrast)
     out: list[tuple[float, float]] = []
     start = None
     for i, q in enumerate(np.append(quiet, False)):
