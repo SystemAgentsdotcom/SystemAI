@@ -1,9 +1,10 @@
 import React from "react";
-import { interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
+import { Easing, interpolate, random, spring, useCurrentFrame, useVideoConfig } from "remotion";
 import type { Theme } from "../themes";
 import { lum } from "./Accents";
 import { DrawIcon } from "./icons";
-import type { MotionScene } from "./types";
+import { Burst, useFx } from "./fx";
+import type { MotionScene, TextFx } from "./types";
 import { CLAMP, EASE, decimalsOf, fitFont, formatValue, riseStyle, useReveal } from "./util";
 
 /*
@@ -32,7 +33,7 @@ const usePop = (delay: number, damping = 13) => {
   return spring({ frame: frame - delay, fps, config: { damping, mass: 0.7, stiffness: 140 } });
 };
 
-/** Words pop in one after another; the emphasis word gets a highlight that sweeps in behind it. */
+/** Words animate in one after another in the scene's text style; the emphasis word gets a highlight that sweeps in. */
 const Words: React.FC<{
   text: string;
   theme: Theme;
@@ -44,12 +45,19 @@ const Words: React.FC<{
   weight?: number;
   color?: string;
   upper?: boolean;
-}> = ({ text, theme, size, delay = 0, stagger = 2, emphasis, align = "center", weight, color, upper }) => {
+  fx?: TextFx;
+}> = ({ text, theme, size, delay = 0, stagger = 2, emphasis, align = "center", weight, color, upper, fx = "pop" }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
+  const level = useFx();
   const words = ((upper ?? theme.titleUpper) ? text.toUpperCase() : text).split(/\s+/).filter(Boolean);
   const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
   const emph = norm(emphasis || "");
+  // Typewriter: one character per frame (two at high energy), counted across the whole line.
+  const typeSpeed = level.energy === "hype" ? 2 : 1.2;
+  const starts: number[] = [];
+  const typedTotal = words.reduce((n, w, i) => ((starts[i] = n), n + w.length + 1), 0) - 1;
+  const step = fx === "slam" ? Math.max(stagger, 4) : fx === "letters" || fx === "wave" ? Math.max(stagger, 3) : stagger;
   return (
     <div
       style={{
@@ -67,25 +75,74 @@ const Words: React.FC<{
       }}
     >
       {words.map((w, i) => {
-        const d = delay + i * stagger;
-        const p = spring({ frame: frame - d, fps, config: { damping: 12, mass: 0.6, stiffness: 150 } });
-        const fade = Math.min(1, p * 1.6);
+        const d = fx === "type" ? delay + starts[i] / typeSpeed : delay + i * step;
         const isEmph = emph !== "" && norm(w) === emph;
-        // Looks with serif-italic accents set the key word in an elegant italic serif with an underline sweep;
-        // the others get a solid highlight block in the accent colour.
         const serif = isEmph && theme.emphasisFont;
-        const sweep = isEmph ? interpolate(frame, [d + 6, d + 20], [0, 1], { ...CLAMP, easing: EASE }) : 0;
+        const landed = fx === "type" ? d + w.length / typeSpeed : d + (fx === "letters" || fx === "wave" ? w.length + 6 : 6);
+        const sweep = isEmph ? interpolate(frame, [landed, landed + 14], [0, 1], { ...CLAMP, easing: EASE }) : 0;
+
+        // Whole-word motion.
+        let wordStyle: React.CSSProperties = {};
+        if (fx === "pop") {
+          const p = spring({ frame: frame - d, fps, config: { damping: 12, mass: 0.6, stiffness: 150 } });
+          wordStyle = { opacity: Math.min(1, p * 1.6), transform: `translateY(${(1 - p) * size * 0.45 * level.amp}px) scale(${0.75 + 0.25 * p})`, filter: p < 0.6 ? `blur(${(0.6 - p) * 14}px)` : undefined };
+        } else if (fx === "slam") {
+          const p = spring({ frame: frame - d, fps, config: { damping: 10, mass: 0.5, stiffness: 260 } });
+          const from = 1 + 1.6 * level.amp;
+          // Lands hard, then a small squash (never smaller than ~90%).
+          const scale = from - (from - 1) * Math.min(1, p) - Math.max(0, p - 1) * 0.6;
+          wordStyle = { opacity: Math.min(1, p * 3), transform: `scale(${Math.max(0.88, scale)})`, filter: p < 0.75 ? `blur(${(0.75 - p) * 18}px)` : undefined };
+        } else if (fx === "glitch") {
+          const t = frame - d;
+          const settle = interpolate(t, [0, 12], [1, 0], CLAMP);
+          const jx = settle > 0 ? (random(`gw${i}${frame}`) - 0.5) * 40 * settle * level.amp : 0;
+          const flicker = t < 0 ? 0 : t < 10 ? (random(`gf${i}${frame}`) > 0.25 ? 1 : 0.2) : 1;
+          wordStyle = {
+            opacity: flicker, transform: `translateX(${jx}px) skewX(${jx * 0.3}deg)`,
+            textShadow: settle > 0.02 ? `${6 * settle}px 0 #FF2D55, ${-6 * settle}px 0 #22D3EE` : undefined,
+          };
+        } else if (fx === "type") {
+          wordStyle = { opacity: frame >= d ? 1 : 0 };
+        }
+
+        // Per-character motion.
+        const chars = Array.from(w);
+        const charNode = (ch: string, ci: number) => {
+          if (fx === "letters") {
+            const pc = interpolate(frame, [d + ci, d + ci + 12], [0, 1], { ...CLAMP, easing: Easing.out(Easing.cubic) });
+            return <span key={ci} style={{ display: "inline-block", transform: `translateY(${(1 - pc) * 110}%)` }}>{ch}</span>;
+          }
+          if (fx === "wave") {
+            const pc = spring({ frame: frame - d - ci * 1.2, fps, config: { damping: 9, mass: 0.5, stiffness: 170 } });
+            return (
+              <span key={ci} style={{ display: "inline-block", opacity: Math.min(1, pc * 2), transform: `translateY(${(1 - pc) * size * 0.7 * level.amp}px) rotate(${(1 - pc) * -28}deg) scale(${0.4 + 0.6 * pc})` }}>{ch}</span>
+            );
+          }
+          if (fx === "type") {
+            const shown = frame >= d + ci / typeSpeed;
+            const last = shown && (ci === chars.length - 1 || frame < d + (ci + 1) / typeSpeed);
+            const typing = frame < delay + typedTotal / typeSpeed;
+            return (
+              <React.Fragment key={ci}>
+                <span style={{ opacity: shown ? 1 : 0 }}>{ch}</span>
+                {last && (typing ? frame < landed || i === words.length - 1 : i === words.length - 1) && (
+                  <span style={{ display: "inline-block", width: size * 0.07, height: size * 0.9, marginLeft: size * 0.04, verticalAlign: "-0.1em", background: theme.accent2, opacity: typing || Math.floor(frame / 12) % 2 ? 1 : 0 }} />
+                )}
+              </React.Fragment>
+            );
+          }
+          return <React.Fragment key={ci}>{ch}</React.Fragment>;
+        };
+        const clip = fx === "letters";
         return (
           <span
             key={i}
             style={{
               position: "relative",
               display: "inline-block",
-              opacity: fade,
-              transform: `translateY(${(1 - p) * size * 0.45}px) scale(${0.75 + 0.25 * p})`,
-              filter: p < 0.6 ? `blur(${(0.6 - p) * 14}px)` : undefined,
               color: isEmph && !serif ? onAccent(theme) : color ?? theme.text,
               zIndex: isEmph ? 1 : 0,
+              ...wordStyle,
               ...(serif ? { fontFamily: theme.emphasisFont, fontStyle: "italic", fontWeight: 400, fontSize: size * 1.12, letterSpacing: 0, textTransform: "none" as const } : {}),
             }}
           >
@@ -107,7 +164,12 @@ const Words: React.FC<{
               />
             )}
             {/* Until the highlight is in, the word shows in the accent colour. */}
-            <span style={{ color: isEmph && !serif && sweep < 0.35 ? theme.accent : undefined }}>{w}</span>
+            <span style={{
+              display: "inline-block", color: isEmph && !serif && sweep < 0.35 ? theme.accent : undefined,
+              ...(clip ? { overflow: "hidden", paddingBottom: size * 0.14, marginBottom: -size * 0.14, verticalAlign: "top" } : {}),
+            }}>
+              {chars.map(charNode)}
+            </span>
             {serif && (
               <span style={{ position: "absolute", left: 0, right: 0, bottom: size * 0.02, height: size * 0.06, borderRadius: 4, background: theme.accent, transform: `scaleX(${sweep})`, transformOrigin: "left" }} />
             )}
@@ -116,6 +178,16 @@ const Words: React.FC<{
       })}
     </div>
   );
+};
+
+/** Frame (scene-local) when the emphasis word has landed, for an impact burst. */
+const emphasisFrame = (text: string, emphasis: string, delay: number, stagger: number, fx: TextFx = "pop") => {
+  const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  const words = text.split(/\s+/).filter(Boolean);
+  const i = Math.max(0, words.findIndex((w) => norm(w) === norm(emphasis)));
+  if (fx === "type") return delay + words.slice(0, i + 1).join(" ").length / 1.2;
+  const step = fx === "slam" ? Math.max(stagger, 4) : fx === "letters" || fx === "wave" ? Math.max(stagger, 3) : stagger;
+  return delay + i * step + (fx === "letters" || fx === "wave" ? words[i]?.length ?? 0 : 0) + 6;
 };
 
 const Sub: React.FC<{ text: string; theme: Theme; delay: number; size?: number }> = ({ text, theme, delay, size = 44 }) => {
@@ -186,7 +258,6 @@ const Card: React.FC<{ theme: Theme; children: React.ReactNode; delay?: number; 
         background: isLight(theme) ? "rgba(255,255,255,0.78)" : "linear-gradient(160deg, rgba(255,255,255,0.10), rgba(255,255,255,0.03))",
         border: `2px solid ${isLight(theme) ? "rgba(0,0,0,0.06)" : "rgba(255,255,255,0.14)"}`,
         boxShadow: glow(theme, 0.8),
-        backdropFilter: "blur(18px)",
         opacity: Math.min(1, p * 1.5),
         transform: `translateY(${(1 - p) * 60}px) scale(${0.92 + 0.08 * p})`,
       }}
@@ -219,9 +290,9 @@ const Counter: React.FC<{ value: number; prefix: string; suffix: string; locale:
   );
 };
 
-const Title: React.FC<{ text: string; theme: Theme }> = ({ text, theme }) => (
+const Title: React.FC<{ text: string; theme: Theme; fx?: TextFx }> = ({ text, theme, fx }) => (
   <div style={{ marginBottom: 48 }}>
-    <Words text={text} theme={theme} size={fitFont(text, 74, 54, 1, 18)} align="left" weight={800} />
+    <Words text={text} theme={theme} size={fitFont(text, 74, 54, 1, 18)} align="left" weight={800} fx={fx === "slam" || fx === "glitch" ? "pop" : fx} />
     <Rule theme={theme} delay={8} width={90} />
   </div>
 );
@@ -248,7 +319,8 @@ const Hook: React.FC<SceneProps> = ({ scene, theme }) => {
     <div style={{ display: "flex", flexDirection: "column", alignItems: "center", width: W }}>
       <Ghost text={emphasis.toUpperCase()} theme={theme} top={240} />
       <div style={{ position: "relative", zIndex: 1 }}>
-        <Words text={scene.headline} theme={theme} size={fitFont(scene.headline, 136, 86, 2.2, 14)} delay={4} stagger={3} emphasis={emphasis} />
+        <Burst at={emphasisFrame(scene.headline, emphasis, 4, 3, scene.text_fx)} theme={theme} radius={380} seed="hook" />
+        <Words text={scene.headline} theme={theme} size={fitFont(scene.headline, 136, 86, 2.2, 14)} delay={4} stagger={3} emphasis={emphasis} fx={scene.text_fx} />
         <Rule theme={theme} delay={16} width={170} center />
         <Sub text={scene.sub} theme={theme} delay={22} />
       </div>
@@ -260,7 +332,8 @@ const Kinetic: React.FC<SceneProps> = ({ scene, theme }) => (
   <div style={{ width: W }}>
     <Ghost text={(scene.emphasis || "").toUpperCase()} theme={theme} top={260} />
     <div style={{ position: "relative", zIndex: 1 }}>
-      <Words text={scene.headline} theme={theme} size={fitFont(scene.headline, 124, 80, 2, 14)} delay={2} stagger={3} emphasis={scene.emphasis} align="left" />
+      {scene.emphasis ? <Burst at={emphasisFrame(scene.headline, scene.emphasis, 2, 3, scene.text_fx)} theme={theme} radius={340} seed="kin" /> : null}
+      <Words text={scene.headline} theme={theme} size={fitFont(scene.headline, 124, 80, 2, 14)} delay={2} stagger={3} emphasis={scene.emphasis} align="left" fx={scene.text_fx} />
       <Rule theme={theme} delay={14} width={150} />
     </div>
   </div>
@@ -305,6 +378,7 @@ const Stat: React.FC<SceneProps> = ({ scene, theme, locale, dur, cue = 0 }) => {
             style={{ filter: isLight(theme) ? undefined : `drop-shadow(0 0 18px ${theme.accent})` }} />
           <circle cx={size / 2} cy={size / 2} r={r - 40} fill={isLight(theme) ? "rgba(255,255,255,0.6)" : "rgba(255,255,255,0.04)"} />
         </svg>
+        <Burst at={4 + cue} theme={theme} radius={300} seed="stat" />
         <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center" }}>
           <Counter value={value} prefix={scene.prefix} suffix={scene.suffix} locale={locale} start={4 + cue} length={len}
             size={numberSize} color={theme.text} font={theme.titleFont} muted={theme.muted}
@@ -312,7 +386,7 @@ const Stat: React.FC<SceneProps> = ({ scene, theme, locale, dur, cue = 0 }) => {
         </div>
       </div>
       <div style={{ position: "relative", zIndex: 1, marginTop: 40, width: W }}>
-        <Words text={scene.headline} theme={theme} size={fitFont(scene.headline, 68, 48, 1, 20)} delay={12} weight={700} />
+        <Words text={scene.headline} theme={theme} size={fitFont(scene.headline, 68, 48, 1, 20)} delay={12} weight={700} fx={scene.text_fx} />
       </div>
     </div>
   );
@@ -335,7 +409,7 @@ const BarChart: React.FC<SceneProps> = ({ scene, theme, locale }) => {
   if (horizontal) {
     return (
       <Card theme={theme}>
-        <Title text={scene.headline} theme={theme} />
+        <Title text={scene.headline} theme={theme} fx={scene.text_fx} />
         <div style={{ display: "flex", flexDirection: "column", gap: 30 }}>
           {items.map((it, i) => {
             const g = grow(i);
@@ -361,7 +435,7 @@ const BarChart: React.FC<SceneProps> = ({ scene, theme, locale }) => {
   const barW = (inner - gap * (items.length - 1)) / items.length;
   return (
     <Card theme={theme}>
-      <Title text={scene.headline} theme={theme} />
+      <Title text={scene.headline} theme={theme} fx={scene.text_fx} />
       <div style={{ position: "relative", height: chartH, display: "flex", alignItems: "flex-end", gap }}>
         {[0.25, 0.5, 0.75, 1].map((f) => (
           <div key={f} style={{ position: "absolute", left: 0, right: 0, bottom: f * chartH * 0.82, borderTop: `2px dashed ${theme.cardBorder}` }} />
@@ -427,7 +501,7 @@ const LineChart: React.FC<SceneProps> = ({ scene, theme, locale, dur }) => {
   const pulse = (frame % 40) / 40;
   return (
     <Card theme={theme}>
-      <Title text={scene.headline} theme={theme} />
+      <Title text={scene.headline} theme={theme} fx={scene.text_fx} />
       <svg width={CW} height={H + 60} style={{ overflow: "visible" }}>
         <defs>
           <AccentGradient id={g} theme={theme} />
@@ -491,13 +565,14 @@ const Donut: React.FC<SceneProps> = ({ scene, theme, locale, dur, cue = 0 }) => 
             strokeDashoffset={1 - (value / 100) * draw} transform={`rotate(-90 ${size / 2} ${size / 2})`}
             style={{ filter: isLight(theme) ? undefined : `drop-shadow(0 0 22px ${theme.accent})` }} />
         </svg>
+        <Burst at={4 + cue} theme={theme} radius={300} seed="donut" />
         <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center" }}>
           <Counter value={value} prefix="" suffix="%" locale={locale} start={4 + cue} length={len} size={150} color={theme.text} font={theme.titleFont} muted={theme.muted}
             shadow={isLight(theme) ? undefined : `0 0 40px ${theme.accent}99`} />
         </div>
       </div>
       <div style={{ position: "relative", zIndex: 1, marginTop: 44, width: W }}>
-        <Words text={scene.headline} theme={theme} size={fitFont(scene.headline, 68, 48, 1, 20)} delay={12} weight={700} />
+        <Words text={scene.headline} theme={theme} size={fitFont(scene.headline, 68, 48, 1, 20)} delay={12} weight={700} fx={scene.text_fx} />
       </div>
     </div>
   );
@@ -532,9 +607,10 @@ const Comparison: React.FC<SceneProps> = ({ scene, theme, locale, cue = 0 }) => 
   const vs = usePop(18, 10);
   return (
     <Card theme={theme}>
-      <Title text={scene.headline} theme={theme} />
+      <Title text={scene.headline} theme={theme} fx={scene.text_fx} />
       <div style={{ position: "relative", display: "flex", gap: 60 }}>
         <CompareColumn it={a} i={0} max={max} scene={scene} theme={theme} locale={locale} cue={cue} />
+        <div style={{ position: "absolute", left: "50%", top: 255, width: 0, height: 0 }}><Burst at={18} theme={theme} radius={120} seed="vs" /></div>
         <div style={{
           position: "absolute", left: "50%", top: 200, width: 110, height: 110, marginLeft: -55, borderRadius: "50%",
           display: "grid", placeItems: "center", fontSize: 42, fontWeight: 900, fontFamily: theme.titleFont,
@@ -583,7 +659,7 @@ const List: React.FC<SceneProps> = ({ scene, theme, dur }) => {
     <div style={{ width: W }}>
       <Ghost text={String(scene.items.length)} theme={theme} size={900} top={120} />
       <div style={{ position: "relative", zIndex: 1 }}>
-        <Title text={scene.headline} theme={theme} />
+        <Title text={scene.headline} theme={theme} fx={scene.text_fx} />
         {scene.items.map((it, i) => <ListRow key={i} label={it.label} i={i} delay={12 + i * gap} theme={theme} />)}
       </div>
     </div>
@@ -598,6 +674,7 @@ const IconScene: React.FC<SceneProps> = ({ scene, theme, cue = 0 }) => {
   return (
     <div style={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
       <div style={{ position: "relative", width: 400, height: 400, transform: `scale(${pop})`, opacity: Math.min(1, pop * 1.5) }}>
+        <Burst at={6 + cue} theme={theme} radius={260} seed="icon" />
         {[0, 1, 2].map((k) => (
           <div key={k} style={{
             position: "absolute", inset: 0, borderRadius: "50%", border: `3px solid ${theme.accent}`,
@@ -612,7 +689,7 @@ const IconScene: React.FC<SceneProps> = ({ scene, theme, cue = 0 }) => {
         </div>
       </div>
       <div style={{ marginTop: 80, width: W }}>
-        <Words text={scene.headline} theme={theme} size={fitFont(scene.headline, 96, 62, 1.6, 16)} delay={10} emphasis={scene.emphasis} />
+        <Words text={scene.headline} theme={theme} size={fitFont(scene.headline, 96, 62, 1.6, 16)} delay={10} emphasis={scene.emphasis} fx={scene.text_fx} />
       </div>
     </div>
   );
@@ -629,7 +706,7 @@ const Quote: React.FC<SceneProps> = ({ scene, theme }) => {
         transform: `scale(${mark}) rotate(${(1 - mark) * -30}deg)`,
       }}>“</div>
       <div style={{ marginTop: 50 }}>
-        <Words text={scene.headline} theme={theme} size={fitFont(scene.headline, 84, 58, 0.6, 40)} delay={6} stagger={2} align="left" weight={700} upper={false} />
+        <Words text={scene.headline} theme={theme} size={fitFont(scene.headline, 84, 58, 0.6, 40)} delay={6} stagger={2} align="left" weight={700} upper={false} fx={scene.text_fx === "slam" ? "pop" : scene.text_fx} />
       </div>
     </Card>
   );
@@ -644,14 +721,17 @@ const Outro: React.FC<SceneProps> = ({ scene, theme }) => {
     <div style={{ display: "flex", flexDirection: "column", alignItems: "center", width: W }}>
       <Ghost text={emphasis.toUpperCase()} theme={theme} top={240} />
       <div style={{ position: "relative", zIndex: 1, display: "flex", flexDirection: "column", alignItems: "center" }}>
-        <Words text={scene.headline} theme={theme} size={fitFont(scene.headline, 126, 80, 2.2, 14)} delay={4} stagger={3} emphasis={emphasis} />
+        <Words text={scene.headline} theme={theme} size={fitFont(scene.headline, 126, 80, 2.2, 14)} delay={4} stagger={3} emphasis={emphasis} fx={scene.text_fx} />
         {scene.sub ? (
+          <div style={{ position: "relative", marginTop: 48 }}>
+          <Burst at={26} theme={theme} radius={260} seed="outro" />
           <div style={{
-            marginTop: 48, padding: "22px 46px", borderRadius: 999, fontSize: 44, fontWeight: 800, fontFamily: theme.titleFont,
+            position: "relative", padding: "22px 46px", borderRadius: 999, fontSize: 44, fontWeight: 800, fontFamily: theme.titleFont,
             color: onAccent(theme), background: `linear-gradient(100deg, ${theme.accent}, ${theme.accent2})`, boxShadow: glow(theme, 0.9),
             opacity: Math.min(1, btn * 1.5), transform: `scale(${(0.5 + 0.5 * btn) * beat})`,
           }}>
             {scene.sub}
+          </div>
           </div>
         ) : <Rule theme={theme} delay={16} width={170} center />}
       </div>

@@ -15,7 +15,13 @@ export type SceneType =
 
 export type Item = { label: string; value: number | null };
 
-export type Motion = "rise" | "slide" | "zoom" | "reveal" | "blur";
+export type Motion = "rise" | "slide" | "zoom" | "reveal" | "blur" | "wipe" | "whip" | "iris" | "flash" | "glitch";
+
+/** How the words of a scene animate in. */
+export type TextFx = "pop" | "slam" | "letters" | "type" | "glitch" | "wave";
+
+/** Overall animation intensity of a video. */
+export type Energy = "calm" | "dynamic" | "hype";
 
 /** Small extra that pops in when its trigger word is spoken (frame = global frame). */
 export type Accent = { kind: "icon" | "word" | "number"; word: string; text: string; frame?: number };
@@ -33,6 +39,7 @@ export type MotionScene = {
   items: Item[];
   icon: string;
   motion?: Motion;
+  text_fx?: TextFx;
   accents?: Accent[];
   /** Global frame when the main element should appear (e.g. on the spoken number). */
   cueFrame?: number;
@@ -42,6 +49,7 @@ export type MotionProps = {
   fps: number;
   durationInFrames: number;
   template: TemplateName;
+  energy?: Energy;
   locale: string;
   audioSrc: string | null;
   showCaptions: boolean;
