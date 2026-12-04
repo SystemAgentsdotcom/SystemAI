@@ -12,6 +12,8 @@ import type { TourProps, TourShot, TourTransition } from "./types";
 
 const CLAMP = { extrapolateLeft: "clamp", extrapolateRight: "clamp" } as const;
 const SMOOTH = Easing.bezier(0.65, 0, 0.35, 1);
+/** Whip pans start and land gently but are very fast in the middle (where the blur hides the jump). */
+const WHIP = Easing.bezier(0.8, 0, 0.2, 1);
 const TITLE_FONT = THEMES.minimal.titleFont;
 const BODY_FONT = THEMES.modern.bodyFont;
 
@@ -29,31 +31,54 @@ const Shot: React.FC<{ shot: TourShot; index: number; count: number; props: Tour
     return cameraAt(shot.move, reel ? reelTime(t) : t, shot.width / shot.height, width / height, shot.intensity, !!shot.depthSrc);
   };
   const camera = at(frame);
-  // Motion blur (reel only): the shutter is open for the second half of each frame.
-  const previous = reel ? at(frame - 0.5) : undefined;
+  // Motion blur on every camera move: the shutter is open for the second half of each frame (180°), so fast
+  // moves smear naturally instead of stepping. Slow moves get a single sample (no cost).
+  const previous = at(frame - 0.5);
 
-  const enter = index > 0 ? interpolate(frame, [0, T], [0, 1], { ...CLAMP, easing: SMOOTH }) : 1;
-  const exit = index < count - 1 ? interpolate(frame, [dur - T, dur], [0, 1], { ...CLAMP, easing: SMOOTH }) : 0;
+  // Transition curves for any frame f (so the movement over the open shutter can be blurred).
+  const enterAt = (f: number) => (index > 0 ? interpolate(f, [0, T], [0, 1], { ...CLAMP, easing: SMOOTH }) : 1);
+  const exitAt = (f: number) => (index < count - 1 ? interpolate(f, [dur - T, dur], [0, 1], { ...CLAMP, easing: SMOOTH }) : 0);
+  const enter = enterAt(frame);
+  const exit = exitAt(frame);
 
   let opacity = 1;
   let transform = "";
   let filter = "";
+  let streak: [number, number] | undefined;
+  let zoomStreak: number | undefined;
   switch (props.transition) {
-    case "crossfade":
+    case "crossfade": {
+      // Blur dissolve: the old room drifts forward and softens while the new one settles in sharp.
+      const scaleAt = (f: number) => (1.05 - 0.05 * enterAt(f)) * (1 + 0.05 * exitAt(f));
       opacity = enter;
-      break;
-    case "whip": {
-      // Fast pan into the next room, blurred by its own speed.
-      const blurIn = Math.sin(Math.PI * Math.min(1, enter)) * 28;
-      const blurOut = Math.sin(Math.PI * exit) * 28;
-      transform = `translateX(${(1 - enter) * width - exit * width}px)`;
-      filter = `blur(${Math.max(index > 0 && enter < 1 ? blurIn : 0, blurOut)}px)`;
+      transform = `scale(${scaleAt(frame)})`;
+      zoomStreak = Math.log(scaleAt(frame) / scaleAt(frame - 0.5));
+      const soft = Math.max(index > 0 && enter < 1 ? Math.sin(Math.PI * enter) : 0, Math.sin(Math.PI * exit)) * 5;
+      filter = soft > 0.3 ? `blur(${soft}px)` : "";
       break;
     }
-    case "zoom":
-      opacity = enter * (1 - exit);
-      transform = `scale(${(1.25 - 0.25 * enter) * (1 + 0.5 * exit)})`;
+    case "whip": {
+      // A real whip pan: the picture flies sideways and is streaked along its own motion (directional motion
+      // blur over the open shutter), fastest in the middle of the move.
+      const offsetAt = (f: number) => {
+        const e = index > 0 ? interpolate(f, [0, T], [0, 1], { ...CLAMP, easing: WHIP }) : 1;
+        const x = index < count - 1 ? interpolate(f, [dur - T, dur], [0, 1], { ...CLAMP, easing: WHIP }) : 0;
+        return (1 - e) * width - x * width;
+      };
+      transform = `translateX(${offsetAt(frame)}px)`;
+      streak = [(offsetAt(frame) - offsetAt(frame - 0.5)) / width, 0];
       break;
+    }
+    case "zoom": {
+      // Zoom through: the new room rushes in from slightly too close, the old one flies past the camera,
+      // both with a radial zoom blur.
+      const scaleAt = (f: number) => (1.25 - 0.25 * enterAt(f)) * (1 + 0.5 * exitAt(f));
+      opacity = enter * (1 - exit);
+      transform = `scale(${scaleAt(frame)})`;
+      // A longer "artistic" shutter than the camera's: the rush reads clearly, like an After Effects zoom transition.
+      zoomStreak = Math.log(scaleAt(frame) / scaleAt(frame - 0.5)) * 3;
+      break;
+    }
     case "dip_black": {
       const fadeIn = index > 0 ? interpolate(frame, [0, T], [0, 1], CLAMP) : 1;
       const fadeOut = index < count - 1 ? interpolate(frame, [dur - T, dur], [1, 0], CLAMP) : 1;
@@ -66,7 +91,7 @@ const Shot: React.FC<{ shot: TourShot; index: number; count: number; props: Tour
 
   return (
     <AbsoluteFill style={{ opacity, transform: transform || undefined, filter: filter || undefined }}>
-      <DepthPhoto src={shot.src} depthSrc={shot.depthSrc} camera={camera} previous={previous} look={props.look} grain={props.grain} />
+      <DepthPhoto src={shot.src} depthSrc={shot.depthSrc} camera={camera} previous={previous} streak={streak} zoomStreak={zoomStreak} look={props.look} grain={props.grain} />
     </AbsoluteFill>
   );
 };

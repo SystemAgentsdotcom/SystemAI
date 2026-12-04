@@ -39,6 +39,10 @@ uniform float uDolly1;
 uniform float uRoll1;
 // Motion blur: number of camera positions averaged between the two (1 = off).
 uniform float uSamples;
+// Transition blur (the whole picture moving on screen): a directional streak (whip pans, in frame UV) and a
+// radial streak (zooms, log of the scale change), both over the time the shutter is open.
+uniform vec2 uStreak;
+uniform float uZoomStreak;
 uniform vec2 uRes;
 uniform float uSeed;
 uniform float uContrast;
@@ -50,10 +54,10 @@ uniform float uGrain;
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 
-vec3 look(float zoom, vec2 center, vec2 par, float dolly, float roll) {
+vec3 look(vec2 uv, float zoom, vec2 center, vec2 par, float dolly, float roll) {
   vec2 vis = uImgAspect > uFrameAspect ? vec2(uFrameAspect / uImgAspect, 1.0) : vec2(1.0, uImgAspect / uFrameAspect);
   // Roll the view around the frame centre (in square pixels, so the picture is not skewed).
-  vec2 p = (vUv - 0.5) * vec2(uFrameAspect, 1.0);
+  vec2 p = (uv - 0.5) * vec2(uFrameAspect, 1.0);
   float cr = cos(roll);
   float sr = sin(roll);
   p = vec2(cr * p.x - sr * p.y, sr * p.x + cr * p.y);
@@ -71,10 +75,15 @@ vec3 look(float zoom, vec2 center, vec2 par, float dolly, float roll) {
 void main() {
   vec3 c = vec3(0.0);
   float n = 0.0;
-  for (int i = 0; i < 8; i++) {
+  for (int i = 0; i < 16; i++) {
     if (float(i) >= uSamples) break;
     float k = uSamples > 1.0 ? float(i) / (uSamples - 1.0) : 0.0;
-    c += look(mix(uZoom, uZoom1, k), mix(uCenter, uCenter1, k), mix(uPar, uPar1, k), mix(uDolly, uDolly1, k), mix(uRoll, uRoll1, k));
+    // Samples spread over the open shutter; a little jitter turns banding into fine noise.
+    float j = uSamples > 1.0 ? (hash(vUv * uRes + float(i) + uSeed) - 0.5) / uSamples : 0.0;
+    float kk = k + j;
+    vec2 uv = vUv - uStreak * (kk - 0.5);
+    uv = 0.5 + (uv - 0.5) * exp(-uZoomStreak * (kk - 0.5));
+    c += look(uv, mix(uZoom, uZoom1, k), mix(uCenter, uCenter1, k), mix(uPar, uPar1, k), mix(uDolly, uDolly1, k), mix(uRoll, uRoll1, k));
     n += 1.0;
   }
   c /= n;
@@ -112,13 +121,16 @@ const loadImage = (src: string) =>
  * How many camera positions to average for motion blur: about one per 6 px the picture moves while the
  * shutter is open, none while the camera is slow.
  */
-const blurSamples = (a: Camera, b: Camera, width: number, height: number) => {
+const blurSamples = (a: Camera, b: Camera, width: number, height: number, streak: [number, number] = [0, 0], zoomStreak = 0) => {
   const size = Math.max(width, height);
   const travel = Math.hypot(a.cx - b.cx, a.cy - b.cy) * size * a.zoom
     + Math.abs(Math.log(a.zoom / b.zoom)) * size * 0.5
     + Math.abs(a.roll - b.roll) * size * 0.5
-    + Math.hypot(a.px - b.px, a.py - b.py) * size * 0.5;
-  return travel < 4 ? 1 : Math.min(8, Math.ceil(travel / 6) + 1);
+    + Math.hypot(a.px - b.px, a.py - b.py) * size * 0.5
+    + Math.hypot(streak[0] * width, streak[1] * height)
+    + Math.abs(zoomStreak) * size * 0.5;
+  // One sample per ~5 px of travel (the jitter in the shader hides the steps in between).
+  return travel < 3 ? 1 : Math.min(16, Math.ceil(travel / 5) + 1);
 };
 
 type GLState = { gl: WebGLRenderingContext; uni: Record<string, WebGLUniformLocation | null> };
@@ -174,7 +186,7 @@ const setup = (canvas: HTMLCanvasElement, image: HTMLImageElement, depth: HTMLIm
   texture(1, depth, false);
 
   const names = ["uImage", "uDepth", "uHasDepth", "uImgAspect", "uFrameAspect", "uZoom", "uCenter", "uPar", "uDolly", "uRoll",
-    "uZoom1", "uCenter1", "uPar1", "uDolly1", "uRoll1", "uSamples", "uRes", "uSeed",
+    "uZoom1", "uCenter1", "uPar1", "uDolly1", "uRoll1", "uSamples", "uStreak", "uZoomStreak", "uRes", "uSeed",
     "uContrast", "uSaturation", "uTint", "uLift", "uVignette", "uGrain"];
   const uni = Object.fromEntries(names.map((n) => [n, gl.getUniformLocation(prog, n)]));
   gl.uniform1i(uni.uImage, 0);
@@ -190,9 +202,13 @@ export const DepthPhoto: React.FC<{
   camera: Camera;
   /** The camera when the shutter opened (half a frame earlier); when the camera moves fast, the frame gets motion blur. */
   previous?: Camera;
+  /** How far the whole picture moves on screen while the shutter is open (frame UV), for whip blur. */
+  streak?: [number, number];
+  /** Scale change while the shutter is open (log), for zoom blur. */
+  zoomStreak?: number;
   look: TourLook;
   grain: boolean;
-}> = ({ src, depthSrc, camera, previous, look, grain }) => {
+}> = ({ src, depthSrc, camera, previous, streak, zoomStreak, look, grain }) => {
   const frame = useCurrentFrame();
   const { width, height } = useVideoConfig();
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -231,7 +247,10 @@ export const DepthPhoto: React.FC<{
     gl.uniform2f(uni.uPar1, prev.px, prev.py);
     gl.uniform1f(uni.uDolly1, prev.dolly);
     gl.uniform1f(uni.uRoll1, prev.roll);
-    gl.uniform1f(uni.uSamples, blurSamples(camera, prev, width, height));
+    const st: [number, number] = streak ?? [0, 0];
+    gl.uniform2f(uni.uStreak, st[0], st[1]);
+    gl.uniform1f(uni.uZoomStreak, zoomStreak ?? 0);
+    gl.uniform1f(uni.uSamples, blurSamples(camera, prev, width, height, st, zoomStreak ?? 0));
     gl.uniform2f(uni.uRes, width, height);
     gl.uniform1f(uni.uSeed, (frame % 97) * 1.37);
     gl.uniform1f(uni.uContrast, g.contrast);
@@ -248,7 +267,7 @@ export const DepthPhoto: React.FC<{
       out.clearRect(0, 0, width, height);
       out.drawImage(gl.canvas as HTMLCanvasElement, 0, 0);
     }
-  }, [state, camera, previous, look, grain, frame, width, height]);
+  }, [state, camera, previous, streak, zoomStreak, look, grain, frame, width, height]);
 
   return (
     <>
