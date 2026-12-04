@@ -51,6 +51,18 @@ export type Job = {
   tts_options?: { voice: string; speed: string } | null;
 };
 
+// ---------- Edit cuts (talking head) ----------
+
+/** Every word of the original footage (seconds in the original), the words cut now and the suggested ones. */
+export type Cuts = {
+  words: { text: string; start: number; end: number }[];
+  removed: number[];
+  suggested: number[];
+  duration: number;
+  can_edit: boolean;
+  video_url: string | null;
+};
+
 // ---------- ready-made choices (GET /api/presets) ----------
 
 export type StylePreset = { id: string; name: string; description: string; colors: [string, string, string, string]; light: boolean };
@@ -437,6 +449,8 @@ export const api = {
   builtinMusicUrl: (track: string) => `${API_BASE}/builtin-music/${track}.mp3`,
 
   getPlan: (pw: string, id: string) => request<Plan>(`/api/jobs/${id}/plan`, pw),
+  getCuts: (pw: string, id: string) => request<Cuts>(`/api/jobs/${id}/cuts`, pw),
+  saveCuts: (pw: string, id: string, removed: number[]) => request<Job>(`/api/jobs/${id}/cuts`, pw, json({ removed })),
   startRevision: (pw: string, id: string, instruction: string) => request<Proposal>(`/api/jobs/${id}/revise`, pw, json({ instruction })),
   /** A one-click change (presets.quick_actions) or a new look for one scene (action "scene"). */
   startQuickChange: (pw: string, id: string, action: string, scene?: number) =>

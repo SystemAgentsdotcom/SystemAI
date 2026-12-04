@@ -7,6 +7,7 @@ import {
   type TextFx,
 } from "@/lib/api";
 import { EnergyPicker, Icon, StylePicker, usePresets } from "./Choices";
+import CutEditor from "./CutEditor";
 import { ProgressBar } from "./JobList";
 import TourEditor from "./TourEditor";
 
@@ -563,7 +564,7 @@ function EditScenes({ job, password, onSaved }: { job: Job; password: string; on
 // ---------- panel ----------
 
 export default function JobDetail({ job, password, plannerAi, onClose, onChanged }: { job: Job; password: string; plannerAi: boolean; onClose: () => void; onChanged: () => void }) {
-  const [tab, setTab] = useState<"quick" | "ask" | "edit">("quick");
+  const [tab, setTab] = useState<"quick" | "ask" | "edit" | "cuts">("quick");
   const [error, setError] = useState<string | null>(null);
   const working = job.status === "queued" || job.status === "processing";
   const versions = [...(job.versions ?? [])].reverse();
@@ -677,7 +678,7 @@ export default function JobDetail({ job, password, plannerAi, onClose, onChanged
             ) : (
             <>
             <div className="mb-6 flex rounded-full bg-surface-2 p-1 text-sm">
-              {([["quick", "Quick changes"], ["ask", "Ask AI"], ["edit", "Edit scenes"]] as const).map(([id, label]) => (
+              {([["quick", "Quick changes"], ["ask", "Ask AI"], ["edit", "Edit scenes"], ...(job.mode === "talking_head" ? [["cuts", "Edit cuts"]] as const : [])] as const).map(([id, label]) => (
                 <button key={id} onClick={() => setTab(id)} className={`flex-1 rounded-full py-2 font-semibold transition ${tab === id ? "bg-surface text-foreground shadow-sm" : "text-muted hover:text-foreground"}`}>
                   {label}
                 </button>
@@ -688,6 +689,8 @@ export default function JobDetail({ job, password, plannerAi, onClose, onChanged
               <QuickChanges job={job} password={password} plannerAi={plannerAi} onChanged={onChanged} />
             ) : tab === "ask" ? (
               <AskAi job={job} password={password} plannerAi={plannerAi} onApplied={onChanged} />
+            ) : tab === "cuts" ? (
+              <CutEditor job={job} password={password} onSaved={onChanged} />
             ) : (
               <EditScenes job={job} password={password} onSaved={onChanged} />
             )}

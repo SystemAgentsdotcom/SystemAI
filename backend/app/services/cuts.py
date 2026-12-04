@@ -43,8 +43,14 @@ def _phrases(words: list[dict]) -> list[list[int]]:
     return out
 
 
+# Words a take often starts with that the retry leaves out ("So the price is, the price is only…").
+LEAD_INS = {"so", "and", "but", "okay", "ok", "well", "now", "like", "jadi", "nah", "terus", "dan"}
+
+
 def _is_retake(a: list[str], b: list[str]) -> bool:
     """True when phrase a looks like an abandoned first try of phrase b."""
+    if len(a) >= 3 and a[0] in LEAD_INS and (not b or b[0] != a[0]) and _is_retake(a[1:], b):
+        return True
     if not a or len(b) < 2 or len(a) > MAX_RETAKE_WORDS:
         return False
     k = min(len(a), 3)

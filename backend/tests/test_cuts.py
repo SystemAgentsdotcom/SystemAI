@@ -160,3 +160,13 @@ def test_pauses_found_in_a_noisy_recording(tmp_path):
         w.writeframes((np.clip(signal, -1, 1) * 32767).astype(np.int16).tobytes())
     quiet = media.find_silences(path)
     assert any(a <= 1.2 and b >= 2.8 for a, b in quiet)
+
+
+def test_retake_with_a_lead_in_word():
+    w = _words("So the price is, the price is only four hundred thousand.")
+    assert _texts(w, cuts.find_stumbles(w)) == "the price is only four hundred thousand."
+
+
+def test_lead_in_alone_is_not_a_retake():
+    w = _words("So we bought it. We love it.")
+    assert cuts.find_stumbles(w) == set()
