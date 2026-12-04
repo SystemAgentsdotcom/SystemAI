@@ -1,5 +1,5 @@
 import React from "react";
-import { AbsoluteFill, Audio, Sequence, useCurrentFrame, useVideoConfig } from "remotion";
+import { AbsoluteFill, Audio, Sequence } from "remotion";
 import { Captions } from "../components/Captions";
 import { getTheme } from "../themes";
 import { AccentRow } from "./Accents";
@@ -8,16 +8,6 @@ import { SceneSwitch } from "./Scenes";
 import { SceneFrame } from "./Transitions";
 import type { MotionProps, MotionScene } from "./types";
 import { TRANSITION } from "./util";
-
-const ProgressBar: React.FC<{ color: string }> = ({ color }) => {
-  const frame = useCurrentFrame();
-  const { durationInFrames } = useVideoConfig();
-  return (
-    <div style={{ position: "absolute", top: 0, left: 0, right: 0, height: 5, background: "rgba(127,127,127,0.15)" }}>
-      <div style={{ width: `${(frame / durationInFrames) * 100}%`, height: "100%", background: color }} />
-    </div>
-  );
-};
 
 /** Scene types whose content leaves room below it for the accent row. */
 const ROOM_FOR_ACCENTS: MotionScene["type"][] = ["hook", "kinetic", "quote", "outro", "icon", "stat", "donut"];
@@ -49,7 +39,6 @@ export const MotionVideo: React.FC<MotionProps> = ({ template, locale, audioSrc,
       )}
 
       {showCaptions ? <Captions words={words} theme={theme} /> : null}
-      <ProgressBar color={theme.accent} />
       {audioSrc ? <Audio src={audioSrc} /> : null}
     </AbsoluteFill>
   );
