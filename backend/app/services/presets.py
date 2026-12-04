@@ -63,6 +63,20 @@ def style_or_default(style_id: str | None) -> str:
     return style_id if style_id in STYLE_IDS else DEFAULT_STYLE
 
 
+# ---------- animation energy (voice-over videos): how strong the motion effects are
+ENERGIES = [
+    {"id": "calm", "name": "Calm", "description": "Smooth and clean. Soft entrances, no shakes or flashes."},
+    {"id": "dynamic", "name": "Dynamic", "description": "Punchy explainer. Impact bursts, wipes, light leaks."},
+    {"id": "hype", "name": "Hype", "description": "Ad energy. Slams, glitches, flashes and camera shake."},
+]
+ENERGY_IDS = [e["id"] for e in ENERGIES]
+DEFAULT_ENERGY = "dynamic"
+
+
+def energy_or_default(energy: str | None) -> str:
+    return energy if energy in ENERGY_IDS else DEFAULT_ENERGY
+
+
 # ---------- one-click changes (shown under the finished video)
 # kind "ai": the instruction goes to the AI reviser (same as a typed request);
 # kind "style" / "captions": changed directly, no AI needed.
@@ -104,4 +118,4 @@ def scene_instruction(scene_number: int) -> str:
 def options(tts_voices: list[dict]) -> dict:
     return {"styles": STYLES, "uses": [{k: v for k, v in u.items() if k != "brief"} for u in USES],
             "quick_actions": [{k: v for k, v in a.items() if k != "instruction"} for a in QUICK_ACTIONS],
-            "voices": tts_voices}
+            "voices": tts_voices, "energies": ENERGIES}

@@ -11,10 +11,10 @@ import re
 
 from app.services.numbers import find_numbers
 from app.services.pdf_data import data_as_prompt, data_numbers_text
-from app.services.planner import ACCENT_RULES, ACCENTS_SCHEMA, ICON_HELP, MOTIONS, SCENE_TYPES, TH_LAYOUTS, _validate, language_name, validate_th
+from app.services.planner import ACCENT_RULES, ACCENTS_SCHEMA, ICON_HELP, MOTIONS, SCENE_TYPES, TEXT_FX, TH_LAYOUTS, _validate, language_name, validate_th
 from app.services import llm
 
-FIELDS = ("layout", "type", "headline", "sub", "emphasis", "value", "prefix", "suffix", "items", "icon", "motion", "accents")
+FIELDS = ("layout", "type", "headline", "sub", "emphasis", "value", "prefix", "suffix", "items", "icon", "motion", "text_fx", "accents")
 TYPE_NAMES = {
     "hook": "Opening title", "kinetic": "Key phrase", "stat": "Big number", "bar_chart": "Bar chart",
     "line_chart": "Line chart", "donut": "Donut chart", "comparison": "Comparison", "list": "List",
@@ -53,6 +53,7 @@ CHANGE_SCHEMA = {
                     "items": {"type": "array", "items": {"type": "object", "properties": {"label": {"type": "string"}, "value": {"type": "number"}}, "required": ["label"]}},
                     "icon": {"type": "string"},
                     "motion": {"type": "string", "enum": MOTIONS},
+                    "text_fx": {"type": "string", "enum": TEXT_FX},
                     "accents": ACCENTS_SCHEMA,
                 },
                 "required": ["scene"],
@@ -142,6 +143,8 @@ def describe_changes(old: list[dict], new: list[dict], old_look: dict, new_look:
             parts.append("extras → " + (", ".join(f"{x['kind']} “{x['text']}” on “{x['word']}”" for x in extras) if extras else "none"))
         if a.get("motion") != b.get("motion") and b.get("motion"):
             parts.append(f"motion → {b['motion']}")
+        if a.get("text_fx") != b.get("text_fx") and b.get("text_fx"):
+            parts.append(f"text animation → {b['text_fx']}")
         if a.get("sub") != b.get("sub") and b.get("sub"):
             parts.append(f"subtitle → \"{b['sub']}\"")
         if a.get("icon") != b.get("icon") and (b["type"] == "icon" or b.get("layout") == "speaker_icon"):

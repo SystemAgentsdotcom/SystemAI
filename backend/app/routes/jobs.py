@@ -103,6 +103,7 @@ async def create_job(
     script: str = Form(""),
     voice: str = Form(tts.DEFAULT_VOICE),
     voice_speed: str = Form("normal"),
+    energy: str = Form("dynamic"),
 ):
     """mode=voiceover needs `audio`; mode=talking_head needs `video` (the raw footage), with optional
     listing `photos` for B-roll (+ `photo_labels` = JSON list of short labels, one per photo),
@@ -129,7 +130,7 @@ async def create_job(
     main = staged or (video if mode == "talking_head" else audio)
     script = tts.clean_script(script)
     if mode == "voiceover" and (main is None or not main.filename) and script:
-        return await _create_from_script(title, script, voice, voice_speed, pdf, captions, template, use_case)
+        return await _create_from_script(title, script, voice, voice_speed, pdf, captions, template, use_case, energy)
     if main is None or not main.filename:
         raise HTTPException(status_code=400, detail="Upload the talking-head video." if mode == "talking_head" else "Upload the voice-over.")
     ext = Path(main.filename).suffix.lower()
@@ -192,11 +193,11 @@ async def create_job(
                       for i, p in enumerate(broll_photos)],
         }
     return jobs.create_job(job_id, name, pdf.filename if pdf else "", main.filename, captions, mode, cut_silences,
-                           th_options=th_options, template=template, use_case=use_case)
+                           th_options=th_options, template=template, use_case=use_case, energy=energy)
 
 
 async def _create_from_script(title: str, script: str, voice: str, speed: str, pdf: UploadFile | None, captions: bool,
-                              template: str, use_case: str) -> dict:
+                              template: str, use_case: str, energy: str = "dynamic") -> dict:
     """Voice-over video from a typed script: the voice is generated on the server (services/tts.py)."""
     if len(script) < 20:
         raise HTTPException(status_code=400, detail="The script is too short. Write at least a sentence or two.")
@@ -216,7 +217,7 @@ async def _create_from_script(title: str, script: str, voice: str, speed: str, p
     (d / "script.txt").write_text(script, encoding="utf-8")
     name = title.strip()[:120] or " ".join(script.split()[:6])
     return jobs.create_job(job_id, name, pdf.filename if pdf else "", "Typed script", captions, "voiceover", False,
-                           template=template, use_case=use_case,
+                           template=template, use_case=use_case, energy=energy,
                            tts_options={"voice": voice if voice in tts.VOICES else tts.DEFAULT_VOICE,
                                         "speed": speed if speed in tts.SPEEDS else "normal"})
 
@@ -569,6 +570,7 @@ class VersionRequest(BaseModel):
     scenes: list[dict] | None = None
     captions: bool | None = None
     template: str | None = None  # a look id: re-render the current scenes in another style
+    energy: str | None = None    # "calm" / "dynamic" / "hype": re-render the current scenes with other motion
     note: str = ""
 
 
@@ -583,14 +585,18 @@ def create_version(job_id: str, body: VersionRequest):
         if not prop or prop.get("status") != "ready":
             raise HTTPException(status_code=409, detail="There is no prepared revision to apply.")
         scenes, captions, note = prop["scenes"], prop["captions"], prop.get("label") or prop["instruction"]
-    elif body.scenes is None and (body.template is not None or body.captions is not None):
-        # One-click look or subtitle change: same scenes, new style / subtitles.
+    elif body.scenes is None and (body.template is not None or body.captions is not None or body.energy is not None):
+        # One-click look, energy or subtitle change: same scenes, new style / motion / subtitles.
         if body.template is not None and body.template not in presets.STYLE_IDS:
             raise HTTPException(status_code=400, detail="Unknown style.")
+        if body.energy is not None and body.energy not in presets.ENERGY_IDS:
+            raise HTTPException(status_code=400, detail="Unknown energy.")
         scenes = data["scenes"]
         captions = data["look"]["captions"] if body.captions is None else body.captions
         name = next((s["name"] for s in presets.STYLES if s["id"] == body.template), "")
-        note = body.note or (f"Style: {name}" if body.template else ("Subtitles on" if captions else "Subtitles off"))
+        energy_name = next((e["name"] for e in presets.ENERGIES if e["id"] == body.energy), "")
+        note = body.note or (f"Style: {name}" if body.template else f"Energy: {energy_name}" if body.energy
+                             else ("Subtitles on" if captions else "Subtitles off"))
     else:
         if body.scenes is None or len(body.scenes) != len(data["beats"]):
             raise HTTPException(status_code=400, detail="The scene list does not match this video.")
@@ -598,7 +604,7 @@ def create_version(job_id: str, body: VersionRequest):
         captions = data["look"]["captions"] if body.captions is None else body.captions
         note = body.note or "Manual edit"
     try:
-        job = jobs.queue_revision(job_id, scenes, captions, note, body.template)
+        job = jobs.queue_revision(job_id, scenes, captions, note, body.template, body.energy)
     except RuntimeError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     with _proposal_lock:

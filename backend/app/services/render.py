@@ -66,7 +66,8 @@ def _timed_scene(scene: dict, beat: dict, words: list[dict], start: int, dur: in
 
 
 def build_props(job_id: str, beats: list[dict], scenes: list[dict], words: list[dict],
-                duration: float, language: str | None, show_captions: bool, template: str = THEME) -> dict:
+                duration: float, language: str | None, show_captions: bool, template: str = THEME,
+                energy: str = "dynamic") -> dict:
     fps = VIDEO_FPS
     total = max(1, math.ceil(duration * fps))
     out_scenes = []
@@ -79,6 +80,7 @@ def build_props(job_id: str, beats: list[dict], scenes: list[dict], words: list[
         "fps": fps,
         "durationInFrames": total,
         "template": template if template in STYLE_IDS else THEME,
+        "energy": energy,
         "locale": LOCALES.get(language or "", "en-US"),
         "audioSrc": internal_media_url(job_id, "audio.wav"),
         "showCaptions": show_captions,

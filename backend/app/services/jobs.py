@@ -107,7 +107,7 @@ def new_job_id() -> str:
 def create_job(job_id: str, title: str, pdf_name: str, audio_name: str, captions: bool = True,
                mode: str = "voiceover", cut_silences: bool = True, tour_input: dict | None = None,
                th_options: dict | None = None, template: str | None = None, use_case: str = "auto",
-               tts_options: dict | None = None) -> dict:
+               tts_options: dict | None = None, energy: str | None = None) -> dict:
     """mode: "voiceover" (audio → motion graphics), "talking_head" (speaker footage + overlays) or
     "property_tour" (listing photos → cinematic tour; tour_input = {photos, shots, settings}).
     For talking-head jobs audio_name is the uploaded video's file name."""
@@ -119,6 +119,7 @@ def create_job(job_id: str, title: str, pdf_name: str, audio_name: str, captions
         "cut_silences": cut_silences,
         "seconds_removed": None,
         "template": presets.style_or_default(template),
+        "energy": presets.energy_or_default(energy),
         "use_case": presets.use(use_case)["id"],
         "captions": captions,
         "status": "queued",
@@ -204,7 +205,8 @@ def plan_data(job_id: str) -> dict:
         "beats": plan["beats"],
         "pdf_data": plan.get("pdf_data"),
         "scenes": current["scenes"],
-        "look": {"template": current["template"], "captions": current["captions"]},
+        "look": {"template": current["template"], "captions": current["captions"],
+                 "energy": current.get("energy") or job.get("energy") or presets.DEFAULT_ENERGY},
         "language": job.get("language"),
         "mode": job.get("mode", "voiceover"),
         "photos": plan.get("photos") or [],
@@ -237,11 +239,15 @@ def queue_tour_revision(job_id: str, shots: list[dict], settings: dict, note: st
     return _queue_render(job_id, {"shots": shots, "settings": settings, "note": note[:300]})
 
 
-def queue_revision(job_id: str, scenes: list[dict], captions: bool, note: str, template: str | None = None) -> dict:
+def queue_revision(job_id: str, scenes: list[dict], captions: bool, note: str, template: str | None = None,
+                   energy: str | None = None) -> dict:
+    job = get_job(job_id) or {}
     if template is None:
-        template = (get_job(job_id) or {}).get("template") or THEME
+        template = job.get("template") or THEME
+    if energy is None:
+        energy = job.get("energy")
     return _queue_render(job_id, {"scenes": scenes, "template": presets.style_or_default(template), "captions": captions,
-                                  "note": note[:300]})
+                                  "note": note[:300], "energy": presets.energy_or_default(energy)})
 
 
 def restore_version(job_id: str, number: int) -> dict | None:
@@ -253,19 +259,21 @@ def restore_version(job_id: str, number: int) -> dict | None:
         return None
     return _update(job_id, current_version=number, video_url=v["video_url"], thumbnail_url=v["thumbnail_url"],
                    template=v["template"], captions=v["captions"], scenes=v["scenes"], outputs=v.get("outputs"),
+                   energy=v.get("energy") or job.get("energy"),
                    checks=v.get("checks"))
 
 
 # ---------- rendering ----------
 
 def _render_version(job_id: str, scenes: list[dict], template: str, captions: bool, note: str,
-                    progress=None) -> None:
+                    progress=None, energy: str | None = None) -> None:
     d = job_dir(job_id)
     job = get_job(job_id)
+    energy = presets.energy_or_default(energy or job.get("energy"))
     plan = json.loads((d / "plan.json").read_text(encoding="utf-8"))
     words = json.loads((d / "transcript.json").read_text(encoding="utf-8"))
     number = max([v["number"] for v in job["versions"]], default=0) + 1
-    write_json({"scenes": scenes, "template": template, "captions": captions, "note": note}, d / f"scenes_v{number}.json")
+    write_json({"scenes": scenes, "template": template, "captions": captions, "note": note, "energy": energy}, d / f"scenes_v{number}.json")
     th = job.get("mode") == "talking_head"
     if th:
         opts = job.get("th_options") or {}
@@ -278,7 +286,7 @@ def _render_version(job_id: str, scenes: list[dict], template: str, captions: bo
                                jumps=cuts.jump_points(plan.get("cuts")))
     else:
         props = build_props(job_id, plan["beats"], scenes, words, job["duration_seconds"], job.get("language"),
-                            captions, template)
+                            captions, template, energy)
     write_json(props, d / f"props_v{number}.json")
     out = d / f"video_v{number}.mp4"
     out.unlink(missing_ok=True)
@@ -299,10 +307,10 @@ def _render_version(job_id: str, scenes: list[dict], template: str, captions: bo
             log.exception("Checks failed for %s", job_id)
     version = {"number": number, "created_at": time.time(), "note": note, "template": template, "captions": captions,
                "video_url": f"/media/{job_id}/video_v{number}.mp4", "thumbnail_url": thumb_url, "scenes": len(scenes),
-               "checks": report}
+               "checks": report, "energy": energy}
     _update(job_id, status="done", stage="Ready", progress=100, versions=job["versions"] + [version], current_version=number,
             video_url=version["video_url"], thumbnail_url=thumb_url, template=template, captions=captions,
-            scenes=len(scenes), pending_render=None, checks=report)
+            scenes=len(scenes), pending_render=None, checks=report, energy=energy)
 
 
 def _process_talking_head(job_id: str) -> None:
@@ -537,7 +545,8 @@ def _process_mode(job_id: str) -> None:
 
     _step(job_id, "plan")
     beats = make_beats(words, duration, target=6.5)
-    scenes, planner = plan_scenes(beats, pdf_data, language, presets.use(job.get("use_case"))["brief"])
+    scenes, planner = plan_scenes(beats, pdf_data, language, presets.use(job.get("use_case"))["brief"],
+                                  presets.energy_or_default(job.get("energy")))
     write_json({"planner": planner, "beats": beats, "scenes": scenes, "pdf_data": pdf_data}, d / "plan.json")
     _update(job_id, scenes=len(scenes), planner=planner)
 
@@ -558,7 +567,8 @@ def _worker() -> None:
                     if get_job(item_id).get("mode") == "property_tour":
                         _render_tour_version(item_id, payload["shots"], payload["settings"], payload["note"])
                     else:
-                        _render_version(item_id, payload["scenes"], payload["template"], payload["captions"], payload["note"])
+                        _render_version(item_id, payload["scenes"], payload["template"], payload["captions"], payload["note"],
+                                        energy=payload.get("energy"))
         except Exception as exc:  # noqa: BLE001
             log.error("%s %s failed:\n%s", kind, item_id, traceback.format_exc())
             if get_job(item_id):

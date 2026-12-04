@@ -3,7 +3,7 @@
 /** Click-to-choose pickers for people who don't edit video: video type, look and voice. */
 
 import { useEffect, useRef, useState } from "react";
-import { api, type Presets, type StylePreset, type UsePreset, type VoicePreset } from "@/lib/api";
+import { api, type Energy, type EnergyPreset, type Presets, type StylePreset, type UsePreset, type VoicePreset } from "@/lib/api";
 
 // ---------- presets, fetched once per page
 
@@ -63,6 +63,25 @@ export function Icon({ name, className = "size-5" }: { name: string; className?:
     <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
       <path d={PATHS[name] ?? PATHS.sparkles} />
     </svg>
+  );
+}
+
+// ---------- animation energy (voice-over)
+
+export function EnergyPicker({ energies, value, onChange, disabled }: { energies: EnergyPreset[]; value: string; onChange: (id: Energy) => void; disabled?: boolean }) {
+  return (
+    <div className="grid gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Animation energy">
+      {energies.map((e) => {
+        const on = e.id === value;
+        return (
+          <button key={e.id} type="button" role="radio" aria-checked={on} disabled={disabled} onClick={() => onChange(e.id)}
+            className={`rounded-2xl border px-3.5 py-3 text-left transition disabled:cursor-not-allowed disabled:opacity-40 ${on ? "border-accent bg-accent/5 ring-1 ring-accent" : "border-line hover:border-foreground/30 hover:bg-surface-2"}`}>
+            <span className="block text-sm font-semibold">{e.name}</span>
+            <span className="mt-0.5 block text-xs leading-snug text-muted">{e.description}</span>
+          </button>
+        );
+      })}
+    </div>
   );
 }
 
