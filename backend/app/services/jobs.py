@@ -342,7 +342,7 @@ def _process_talking_head(job_id: str) -> None:
     step("transcribe")
     words, language = transcribe(speech, info["duration"], lambda f: step("transcribe", f),
                                  verbatim=opts.get("remove_stumbles", False))
-    quiet = media.find_silences(speech) if job.get("cut_silences", True) else None
+    quiet = media.find_silences(speech)  # used to cut pauses (when on) and to find sounds without words
     speech.unlink(missing_ok=True)
     _update(job_id, language=language)
 
@@ -357,12 +357,14 @@ def _process_talking_head(job_id: str) -> None:
         suggested |= ai_drop
     # Everything needed to cut the footage again later (Edit cuts): the original stays on disk too.
     write_json({"words": words, "suggested": sorted(suggested), "removed": sorted(suggested), "quiet": quiet,
+                "sounds": cuts.untranscribed_sounds(words, quiet, info["duration"]), "removed_sounds": [],
                 "duration": info["duration"], "width": info["width"], "height": info["height"], "face": found,
                 "ai_phrases": ai_phrases}, d / "cuts.json")
     _cut_plan_render(job_id, sorted(suggested), "First version", step, pdf_data=pdf_data, photos=photos)
 
 
-def _cut_plan_render(job_id: str, removed: list[int], note: str, step, pdf_data=None, photos=None) -> None:
+def _cut_plan_render(job_id: str, removed: list[int], note: str, step, pdf_data=None, photos=None,
+                     removed_sounds: list[int] | None = None) -> None:
     """Cuts the original footage (pauses + the `removed` words), prepares the working copy, plans the
     scenes for the new timing and renders a version. Used for the first version and for Edit cuts."""
     d = job_dir(job_id)
@@ -377,8 +379,13 @@ def _cut_plan_render(job_id: str, removed: list[int], note: str, step, pdf_data=
         pdf_data = old.get("pdf_data") if pdf_data is None else pdf_data
         photos = (old.get("photos") or []) if photos is None else photos
     words_all, duration_in, found = data["words"], data["duration"], data.get("face")
+    sounds = data.get("sounds") or []
+    if removed_sounds is None:
+        removed_sounds = data.get("removed_sounds") or []
+    removed_sounds = sorted({i for i in removed_sounds if 0 <= i < len(sounds)})
     keep, words, dropped = cuts.cut_plan(words_all, duration_in, job.get("cut_silences", True), False,
-                                         data.get("quiet"), extra_drop=set(removed))
+                                         data.get("quiet"), extra_drop=set(removed),
+                                         extra_spans=[sounds[i] for i in removed_sounds])
     media.make_proxy(src, d / "proxy.mp4", keep, lambda f: step("video", f),
                      crop_x=face.crop_x(found, data["width"], data["height"]), clean_voice=opts.get("clean_audio", False))
     if keep:
@@ -386,6 +393,7 @@ def _cut_plan_render(job_id: str, removed: list[int], note: str, step, pdf_data=
     duration = media.audio_duration(d / "proxy.mp4")
     (d / "transcript.json").write_text(json.dumps(words, ensure_ascii=False), encoding="utf-8")
     data["removed"] = sorted(removed)
+    data["removed_sounds"] = removed_sounds
     write_json(data, d / "cuts.json")
     _update(job_id, duration_seconds=round(duration, 2), seconds_removed=round(duration_in - duration, 1) if keep else 0)
 
@@ -404,9 +412,10 @@ def _cut_plan_render(job_id: str, removed: list[int], note: str, step, pdf_data=
                     progress=lambda f: step("render", f))
 
 
-def queue_recut(job_id: str, removed: list[int]) -> dict:
-    """Edit cuts: cut the original footage again with the user's choice of removed words."""
-    return _queue_render(job_id, {"recut": sorted(set(removed)), "note": "Edited cuts"})
+def queue_recut(job_id: str, removed: list[int], removed_sounds: list[int] | None = None) -> dict:
+    """Edit cuts: cut the original footage again with the user's choice of removed words and sounds."""
+    return _queue_render(job_id, {"recut": sorted(set(removed)), "recut_sounds": sorted(set(removed_sounds or [])),
+                                  "note": "Edited cuts"})
 
 
 def cut_data(job_id: str) -> dict | None:
@@ -417,6 +426,8 @@ def cut_data(job_id: str) -> dict | None:
     data = json.loads((d / "cuts.json").read_text(encoding="utf-8"))
     src = next(d.glob("input_video.*"), None)
     return {"words": data["words"], "removed": data.get("removed", []), "suggested": data.get("suggested", []),
+            "sounds": data.get("sounds") or [], "removed_sounds": data.get("removed_sounds") or [],
+            "pauses_cut": bool((get_job(job_id) or {}).get("cut_silences", True)),
             "duration": data["duration"], "can_edit": src is not None,
             "video_url": f"/media/{job_id}/{src.name}" if src is not None else None}
 
@@ -622,7 +633,8 @@ def _worker() -> None:
                     if "recut" in payload:
                         step = lambda name, f=0.0, jid=item_id: _step(jid, name, f, TH_STEPS)  # noqa: E731
                         step("video")
-                        _cut_plan_render(item_id, payload["recut"], payload.get("note") or "Edited cuts", step)
+                        _cut_plan_render(item_id, payload["recut"], payload.get("note") or "Edited cuts", step,
+                                         removed_sounds=payload.get("recut_sounds"))
                     elif get_job(item_id).get("mode") == "property_tour":
                         _render_tour_version(item_id, payload["shots"], payload["settings"], payload["note"])
                     else:

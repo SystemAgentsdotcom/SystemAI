@@ -188,18 +188,51 @@ def keep_intervals(words: list[dict], duration: float, removed: list[dict] | Non
     return [(round(a, 3), round(b, 3)) for a, b in spans]
 
 
+SOUND_MIN = 0.35  # a sound between words shorter than this is not worth showing
+
+
+def untranscribed_sounds(words: list[dict], quiet: list[tuple[float, float]] | None, duration: float) -> list[dict]:
+    """Stretches between words where something is heard but no word was written down (a long "ehh",
+    a mumble, a loud breath, a cough). Found as the not-quiet parts of the gaps between words.
+    Without a usable quiet map (very noisy audio) nothing is reported, rather than guessing."""
+    if not quiet or not words:
+        return []
+    gaps = [(0.0, words[0]["start"])] + [(a["end"], b["start"]) for a, b in zip(words, words[1:])] + [(words[-1]["end"], duration)]
+    out = []
+    for g0, g1 in gaps:
+        if g1 - g0 < SOUND_MIN:
+            continue
+        pieces = [(g0, g1)]
+        for q0, q1 in quiet:
+            nxt = []
+            for a, b in pieces:
+                if q1 <= a or q0 >= b:
+                    nxt.append((a, b))
+                    continue
+                if q0 > a:
+                    nxt.append((a, q0))
+                if q1 < b:
+                    nxt.append((q1, b))
+            pieces = nxt
+        out += [{"start": round(a, 3), "end": round(b, 3)} for a, b in pieces if b - a >= SOUND_MIN]
+    return out
+
+
 def cut_plan(words: list[dict], duration: float, silences: bool, stumbles: bool,
-             quiet: list[tuple[float, float]] | None = None, extra_drop: set[int] | None = None
+             quiet: list[tuple[float, float]] | None = None, extra_drop: set[int] | None = None,
+             extra_spans: list[dict] | None = None
              ) -> tuple[list[tuple[float, float]] | None, list[dict], int]:
     """(intervals to keep or None, the words that stay, number of words dropped as stumbles).
     quiet = pauses found in the sound (media.find_silences), used when silences=True.
-    extra_drop = more word indexes to cut (phrases the AI editor marked as not needed, see trim.py)."""
+    extra_drop = more word indexes to cut (phrases the AI editor marked as not needed, see trim.py).
+    extra_spans = stretches without words to cut too ({start, end}: sounds the user marked in Edit cuts)."""
     drop = (find_stumbles(words) if stumbles else set()) | set(extra_drop or ())
     kept = [w for i, w in enumerate(words) if i not in drop]
     removed = [w for i, w in enumerate(words) if i in drop]
-    if not silences and not removed:
+    spans = [{"start": float(s["start"]), "end": float(s["end"])} for s in extra_spans or [] if s["end"] > s["start"]]
+    if not silences and not removed and not spans:
         return None, words, 0
-    return keep_intervals(kept, duration, removed, silences, quiet if silences else None), kept, len(removed)
+    return keep_intervals(kept, duration, removed + spans, silences, quiet if silences else None), kept, len(removed)
 
 
 def jump_points(intervals: list[tuple[float, float]] | None) -> list[float]:

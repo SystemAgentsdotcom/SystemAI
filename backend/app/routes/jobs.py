@@ -454,6 +454,7 @@ def get_cuts(job_id: str):
 
 class CutsRequest(BaseModel):
     removed: list[int]
+    removed_sounds: list[int] = []
 
 
 @router.post("/jobs/{job_id}/cuts", status_code=202)
@@ -469,7 +470,8 @@ def set_cuts(job_id: str, body: CutsRequest):
     if n and len(removed) >= n:
         raise HTTPException(status_code=400, detail="Keep at least a few words.")
     try:
-        return jobs.queue_recut(job_id, removed)
+        sounds = sorted({i for i in body.removed_sounds if 0 <= i < len(data["sounds"])})
+        return jobs.queue_recut(job_id, removed, sounds)
     except RuntimeError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 

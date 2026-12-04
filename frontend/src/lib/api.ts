@@ -58,6 +58,11 @@ export type Cuts = {
   words: { text: string; start: number; end: number }[];
   removed: number[];
   suggested: number[];
+  /** Stretches between words where something is heard but no word was written ("ehh", a mumble, a breath). */
+  sounds: { start: number; end: number }[];
+  removed_sounds: number[];
+  /** "Remove pauses" is on: everything between words (sounds included) is cut anyway. */
+  pauses_cut: boolean;
   duration: number;
   can_edit: boolean;
   video_url: string | null;
@@ -450,7 +455,8 @@ export const api = {
 
   getPlan: (pw: string, id: string) => request<Plan>(`/api/jobs/${id}/plan`, pw),
   getCuts: (pw: string, id: string) => request<Cuts>(`/api/jobs/${id}/cuts`, pw),
-  saveCuts: (pw: string, id: string, removed: number[]) => request<Job>(`/api/jobs/${id}/cuts`, pw, json({ removed })),
+  saveCuts: (pw: string, id: string, removed: number[], removedSounds: number[]) =>
+    request<Job>(`/api/jobs/${id}/cuts`, pw, json({ removed, removed_sounds: removedSounds })),
   startRevision: (pw: string, id: string, instruction: string) => request<Proposal>(`/api/jobs/${id}/revise`, pw, json({ instruction })),
   /** A one-click change (presets.quick_actions) or a new look for one scene (action "scene"). */
   startQuickChange: (pw: string, id: string, action: string, scene?: number) =>

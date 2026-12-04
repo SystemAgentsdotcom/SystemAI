@@ -43,6 +43,7 @@ const PATHS: Record<string, string> = {
   captions: "M3 5h18v14H3zM7 15h4M15 15h2M7 11h2M13 11h4",
   shuffle: "M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5",
   play: "M7 4l13 8-13 8z",
+  pause: "M8 5v14M16 5v14",
   stop: "M6 6h12v12H6z",
   check: "M5 12l5 5L20 7",
   mic: "M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3",

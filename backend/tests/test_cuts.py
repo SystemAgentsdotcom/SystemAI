@@ -170,3 +170,19 @@ def test_retake_with_a_lead_in_word():
 def test_lead_in_alone_is_not_a_retake():
     w = _words("So we bought it. We love it.")
     assert cuts.find_stumbles(w) == set()
+
+
+def test_sounds_without_words_are_found():
+    words = [{"text": "Hi", "start": 0.2, "end": 0.5}, {"text": "there.", "start": 0.55, "end": 0.9},
+             {"text": "So", "start": 3.0, "end": 3.2}]
+    # 0.9–3.0 has no words: quiet 0.9–1.3 and 2.4–3.0, so 1.3–2.4 is a sound (an "ehh" Whisper skipped).
+    sounds = cuts.untranscribed_sounds(words, [(0.9, 1.3), (2.4, 3.0), (3.2, 4.0)], 4.0)
+    assert sounds == [{"start": 1.3, "end": 2.4}]
+    assert cuts.untranscribed_sounds(words, [], 4.0) == []   # no quiet map: don't guess
+
+
+def test_marked_sounds_are_cut_without_pause_removal():
+    words = [{"text": "Hi", "start": 0.2, "end": 0.5}, {"text": "So", "start": 3.0, "end": 3.2}]
+    keep, _, n = cuts.cut_plan(words, 3.5, silences=False, stumbles=False, extra_spans=[{"start": 1.3, "end": 2.4}])
+    assert n == 0 and sum(b - a for a, b in keep) < 3.5 - 1.0
+    assert all(not (a < 1.8 < b) for a, b in keep)

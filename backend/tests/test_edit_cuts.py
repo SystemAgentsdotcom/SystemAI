@@ -48,7 +48,7 @@ def test_new_cuts_queue_a_recut(signed_in, monkeypatch):
     monkeypatch.setattr(jobs._queue, "put", lambda item: queued.append(item))
     r = signed_in.post(f"/api/jobs/{job_id}/cuts", json={"removed": [2, 4, 4, 99, -1]})
     assert r.status_code == 202
-    assert queued[0][2] == {"recut": [2, 4], "note": "Edited cuts"}
+    assert queued[0][2] == {"recut": [2, 4], "recut_sounds": [], "note": "Edited cuts"}
 
 
 def test_cutting_everything_or_without_the_original_is_refused(signed_in):
@@ -82,3 +82,28 @@ def test_recut_rebuilds_the_footage(monkeypatch):
     jobs._cut_plan_render(job_id, [3], "Edited cuts", step, pdf_data=None, photos=[])
     kept = [w["text"] for w in json.loads((d / "transcript.json").read_text())]
     assert kept[2] == "Um," and media.audio_duration(d / "proxy.mp4") > short
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_cuts_fade_the_audio_so_there_is_no_click(tmp_path):
+    import wave
+
+    import numpy as np
+
+    src = tmp_path / "in.mp4"
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=320x568:r=30:d=6",
+                    "-f", "lavfi", "-i", "sine=f=440:d=6", "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac",
+                    "-shortest", str(src)], check=True)
+    keep = [(0.5, 1.733), (2.911, 4.2)]  # cuts that land mid-waveform
+    out = tmp_path / "proxy.mp4"
+    media.make_proxy(src, out, keep, lambda f: None)
+    wav = tmp_path / "a.wav"
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", str(out), "-ac", "1", "-ar", "48000", str(wav)], check=True)
+    with wave.open(str(wav)) as w:
+        a = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(float)
+    join = int((keep[0][1] - keep[0][0]) * 48000)
+    around = np.sqrt(np.mean(a[join - 96: join + 96] ** 2))   # ±2 ms around the join
+    overall = np.sqrt(np.mean(a[join - 9600: join - 4800] ** 2))
+    assert around < 0.3 * overall                               # faded down: no click
+    assert abs(len(a) / 48000 - sum(b - x for x, b in keep)) < 0.1
+    assert abs(media.audio_duration(out) - media.probe_video(out)["duration"]) < 0.15
