@@ -98,6 +98,8 @@ export type TourSettings = {
   look: TourLook;
   grain: boolean;
   letterbox: boolean;
+  /** AI upscaling and clean-up of small or noisy photos (done once, when the tour is made). */
+  enhance?: boolean;
   /** "none", "upload" or "builtin:<track>" */
   music: string;
   music_volume: number;

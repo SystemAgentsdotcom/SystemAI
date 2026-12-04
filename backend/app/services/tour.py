@@ -32,6 +32,8 @@ DEFAULT_SETTINGS = {
     "look": "cinematic",
     "grain": True,
     "letterbox": False,
+    # AI upscaling and clean-up of small or noisy photos (services/enhance.py); applied when the photos are prepared.
+    "enhance": True,
     "music": "builtin:warm-ambient",
     "music_volume": 0.7,
     "title": "",
@@ -69,7 +71,7 @@ def clean_settings(raw: dict | None, has_music_upload: bool = False) -> dict:
     s["transition"] = raw.get("transition") if raw.get("transition") in TRANSITIONS else s["transition"]
     s["transition_seconds"] = _num(raw.get("transition_seconds"), 0.6, 0.2, 1.5)
     s["look"] = raw.get("look") if raw.get("look") in LOOKS else s["look"]
-    for key in ("grain", "letterbox"):
+    for key in ("grain", "letterbox", "enhance"):
         if key in raw:
             s[key] = bool(raw[key])
     music = str(raw.get("music") or s["music"])
@@ -111,8 +113,10 @@ def clean_shots(raw: list | None, photo_count: int) -> list[dict]:
 
 # ---------- photos ----------
 
-def prepare_photo(src: Path, dst: Path) -> tuple[int, int]:
-    """Upright (EXIF), RGB, at most MAX_SIDE px, JPEG. Returns (width, height)."""
+def prepare_photo(src: Path, dst: Path, enhance: bool = False, report: dict | None = None) -> tuple[int, int]:
+    """Upright (EXIF), RGB, at most MAX_SIDE px, JPEG. Returns (width, height).
+    enhance=True: small or noisy photos are cleaned and AI-upscaled toward MAX_SIDE (services/enhance.py);
+    what was done goes into `report`."""
     from PIL import Image, ImageOps
 
     with Image.open(src) as im:
@@ -122,6 +126,21 @@ def prepare_photo(src: Path, dst: Path) -> tuple[int, int]:
             im = im.convert("RGBA")
             background.paste(im, mask=im.getchannel("A"))
             im = background
+        if enhance:
+            try:
+                import numpy as np
+
+                from app.services import enhance as enhancer
+
+                out, info = enhancer.enhance(np.asarray(im), MAX_SIDE)
+                if report is not None:
+                    report.update(info)
+                im = Image.fromarray(out)
+                im.save(dst, "JPEG", quality=93, optimize=True)
+                return im.size
+            except Exception:  # noqa: BLE001 - never fail a tour because of the enhancement
+                import logging
+                logging.getLogger(__name__).exception("Photo enhancement failed for %s", src.name)
         scale = min(1.0, MAX_SIDE / max(im.size))
         if scale < 1:
             im = im.resize((round(im.width * scale), round(im.height * scale)), Image.LANCZOS)

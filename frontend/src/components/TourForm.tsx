@@ -18,6 +18,7 @@ const FALLBACK_SETTINGS: TourSettings = {
   look: "cinematic",
   grain: true,
   letterbox: false,
+  enhance: true,
   music: "builtin:warm-ambient",
   music_volume: 0.7,
   title: "",
@@ -112,7 +113,7 @@ export function useDragOrder(onReorder: (from: number, to: number) => void) {
 // ---------- settings shared by the create form and the editor ----------
 
 export function TourSettingsPanel({
-  settings, onChange, onStyle, tracks, musicFile, onMusicFile, hasMusicUpload, length,
+  settings, onChange, onStyle, tracks, musicFile, onMusicFile, hasMusicUpload, length, creating,
 }: {
   settings: TourSettings;
   onChange: (s: TourSettings) => void;
@@ -123,6 +124,8 @@ export function TourSettingsPanel({
   onMusicFile?: (f: File | null) => void;
   hasMusicUpload?: boolean;
   length: number;
+  /** Making a new tour: photo enhancement can only be chosen then (photos are prepared once). */
+  creating?: boolean;
 }) {
   const set = <K extends keyof TourSettings>(k: K, v: TourSettings[K]) => onChange({ ...settings, [k]: v });
   const toggleFormat = (f: TourFormat) => {
@@ -250,6 +253,7 @@ export function TourSettingsPanel({
 
       <div className="grid gap-2 sm:grid-cols-2">
         {([
+          ["enhance", "Enhance photos", "AI sharpens, upscales and cleans small or noisy photos", Boolean(creating)],
           ["grain", "Film grain", "Subtle texture, less “digital”", true],
           ["letterbox", "Cinema bars", "2.39:1 bars on horizontal video", settings.formats.includes("horizontal")],
         ] as const).filter(([, , , show]) => show).map(([k, name, desc]) => (
@@ -258,7 +262,7 @@ export function TourSettingsPanel({
               <span className="block text-sm font-medium">{name}</span>
               <span className="block text-[11px] text-muted">{desc}</span>
             </span>
-            <input type="checkbox" checked={settings[k]} onChange={(e) => set(k, e.target.checked)} className="size-5 accent-[var(--accent)]" />
+            <input type="checkbox" checked={settings[k] ?? true} onChange={(e) => set(k, e.target.checked)} className="size-5 accent-[var(--accent)]" />
           </label>
         ))}
       </div>
@@ -417,7 +421,7 @@ export default function TourForm({ password, onCreated }: { password: string; on
       )}
 
       <div className="mt-5">
-        <TourSettingsPanel settings={settings} onChange={setSettings} onStyle={(st) => setItems((list) => list.map((x) => ({ ...x, ...STYLE_SHOT[st] })))} tracks={options?.music ?? []} musicFile={musicFile} onMusicFile={setMusicFile} length={length} />
+        <TourSettingsPanel settings={settings} onChange={setSettings} onStyle={(st) => setItems((list) => list.map((x) => ({ ...x, ...STYLE_SHOT[st] })))} tracks={options?.music ?? []} musicFile={musicFile} onMusicFile={setMusicFile} length={length} creating />
       </div>
 
       {error && <p className="mt-4 rounded-lg bg-danger/10 px-3 py-2 text-sm text-danger">{error}</p>}
