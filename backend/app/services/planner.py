@@ -21,7 +21,14 @@ log = logging.getLogger("planner")
 SCENE_TYPES = ["hook", "kinetic", "stat", "bar_chart", "line_chart", "donut", "comparison", "list", "icon", "quote", "outro"]
 
 # Motion styles for a scene's entrance; the renderer has one animation per name.
-MOTIONS = ["rise", "slide", "zoom", "reveal", "blur"]
+MOTIONS = ["rise", "slide", "zoom", "reveal", "blur", "wipe", "whip", "iris", "flash", "glitch"]
+TEXT_FX = ["pop", "slam", "letters", "type", "glitch", "wave"]
+# What the AI may pick at each energy level (user edits may use anything).
+ENERGY_FX = {
+    "calm": (["rise", "zoom", "reveal", "blur", "iris", "slide"], ["pop", "letters", "type", "wave"]),
+    "dynamic": (["rise", "slide", "zoom", "reveal", "blur", "whip", "wipe", "iris", "flash"], ["pop", "slam", "letters", "type", "wave"]),
+    "hype": (MOTIONS, TEXT_FX),
+}
 ACCENT_KINDS = ["icon", "word", "number"]
 
 ICON_HELP = ("describe the pictogram in 1-3 English words, e.g. house, handshake, calendar, dollar sign, map pin, "
@@ -41,14 +48,25 @@ ACCENTS_SCHEMA = {
     },
 }
 
-MOTION_RULE = """"motion" = how the scene enters: rise, slide, zoom, reveal or blur. Vary it."""
+MOTION_RULE = """"motion" = how the scene enters: rise, slide, zoom, reveal, blur, wipe (colour wipe), whip (fast whip pan), iris
+(circle reveal), flash (white flash cut) or glitch (digital glitch). Vary it.
+"text_fx" = how the words animate: pop (bouncy pop-in), slam (words slam down big), letters (letters rise from a mask),
+type (typewriter), glitch (RGB glitch) or wave (letters bounce in). Vary it; match the mood of the words."""
+
+
+def motion_rule(energy: str) -> str:
+    motions, texts = ENERGY_FX.get(energy, ENERGY_FX["dynamic"])
+    return (MOTION_RULE + f"\nANIMATION ENERGY: {energy}. Use only these: motion = {', '.join(motions)}; "
+            f"text_fx = {', '.join(texts)}. Save the strongest ones (slam, flash, whip, glitch) for the hook, "
+            "big numbers and key moments.")
 
 ACCENT_RULES = """Accents (optional, max 2 per scene, use them on about half of the scenes): small animated extras that pop in
 exactly when a specific word is spoken. "word" = the exact spoken word from that beat that triggers it.
 - kind "icon": a small icon chip; "icon" = {icon_help}.
 - kind "word": the spoken word pops up as a big sticker; "text" = that word or a 1-2 word version.
 - kind "number": a number badge; "text" = a number spoken in that beat (e.g. "$400K", "72%").
-"motion" = how the scene enters: rise, slide, zoom, reveal or blur. Vary it.
+"motion" = how the scene enters: rise, slide, zoom, reveal, blur, wipe, whip, iris, flash or glitch. Vary it.
+"text_fx" = how the words animate: pop, slam, letters, type, glitch or wave.
 """
 
 SCHEMA = {
@@ -77,6 +95,7 @@ SCHEMA = {
                     },
                     "icon": {"type": "string"},
                     "motion": {"type": "string", "enum": MOTIONS},
+                    "text_fx": {"type": "string", "enum": TEXT_FX},
                 },
                 "required": ["beat", "type", "headline"],
             },
@@ -303,7 +322,8 @@ def _rule_scene(i: int, n: int, beat: dict) -> dict:
     return {"type": "kinetic", "headline": kw, "emphasis": max(kw.split(), key=len) if kw else ""}
 
 
-def _validate(raw: dict, beat: dict, known: list[float], i: int, n: int, other_beats: list[float], strict: bool = True) -> dict:
+def _validate(raw: dict, beat: dict, known: list[float], i: int, n: int, other_beats: list[float], strict: bool = True,
+              energy: str = "dynamic") -> dict:
     """Cleans one scene. Downgrades it when data is missing or numbers are not backed by the sources.
 
     other_beats: numbers spoken in the other beats. A number that is spoken elsewhere but not in
@@ -334,7 +354,8 @@ def _validate(raw: dict, beat: dict, known: list[float], i: int, n: int, other_b
         "suffix": (raw.get("suffix") or "")[:12],
         "items": [],
         "icon": iconset.resolve(raw.get("icon"), beat["text"] + " " + headline) if raw.get("icon") else _icon_for(beat["text"] + " " + headline),
-        "motion": raw.get("motion") if raw.get("motion") in MOTIONS else MOTIONS[(i * 2 + 1) % len(MOTIONS)],
+        "motion": _pick(raw.get("motion"), MOTIONS, ENERGY_FX.get(energy, ENERGY_FX["dynamic"])[0], i * 2 + 1, strict),
+        "text_fx": _pick(raw.get("text_fx"), TEXT_FX, ENERGY_FX.get(energy, ENERGY_FX["dynamic"])[1], i * 3, strict),
         "accents": _accents(raw, beat),
     }
     items = [it for it in (raw.get("items") or []) if isinstance(it, dict) and str(it.get("label", "")).strip()]
@@ -409,7 +430,16 @@ def _brief(brief: str) -> str:
     return f"VIDEO TYPE: {brief}\n" if brief else ""
 
 
-def plan_scenes(beats: list[dict], pdf_data: dict | None, language: str | None, brief: str = "") -> tuple[list[dict], str]:
+def _pick(value, allowed_all: list[str], allowed_now: list[str], seed: int, strict: bool) -> str:
+    """The AI's (or user's) choice when allowed; the planner sticks to what the energy level allows,
+    user edits may use any style. Missing → a varied default."""
+    if value in (allowed_now if strict else allowed_all):
+        return value
+    return allowed_now[seed % len(allowed_now)]
+
+
+def plan_scenes(beats: list[dict], pdf_data: dict | None, language: str | None, brief: str = "",
+                energy: str = "dynamic") -> tuple[list[dict], str]:
     """Returns (scenes aligned 1:1 with beats, planner name)."""
     n = len(beats)
     known = find_numbers(" ".join(b["text"] for b in beats) + " " + data_numbers_text(pdf_data))
@@ -422,7 +452,7 @@ def plan_scenes(beats: list[dict], pdf_data: dict | None, language: str | None, 
             language=lang,
             brief=_brief(brief),
             icons=ICON_HELP,
-            accents=MOTION_RULE,
+            accents=motion_rule(energy),
             data=data_as_prompt(pdf_data),
             beats="\n".join(f"{i + 1}. ({b['end'] - b['start']:.1f}s) {b['text'] or '(music)'}" for i, b in enumerate(beats)),
         )
@@ -439,7 +469,7 @@ def plan_scenes(beats: list[dict], pdf_data: dict | None, language: str | None, 
     for i, beat in enumerate(beats):
         raw = raw_scenes.get(i) or _rule_scene(i, n, beat)
         others = find_numbers(" ".join(b["text"] for j, b in enumerate(beats) if j != i))
-        scenes.append(_validate(dict(raw), beat, known, i, n, others))
+        scenes.append(_validate(dict(raw), beat, known, i, n, others, energy=energy))
     return _auto_accents(scenes, beats, lambda s: s["type"] in ("hook", "kinetic", "quote", "outro", "stat", "donut")), planner
 
 

@@ -55,14 +55,16 @@ export const SceneFrame: React.FC<{ dur: number; isFirst: boolean; isLast: boole
   const inStyle = entranceStyle(motion, enter, frame);
   const blur = exit > 0.01 ? exit * 14 : !fast && enter < 0.99 ? (1 - enter) * 10 : 0;
   const shake = IMPACT.includes(motion) && !isFirst ? shakeAt(frame, fast ? 6 : 10, fx.shake, `s${dur}`) : { x: 0, y: 0, r: 0 };
-  // Slow 3D drift: the camera floats around the content like a virtual camera in a 3D comp.
-  const rx = Math.sin(frame / 45) * fx.tilt;
-  const ry = Math.cos(frame / 55) * fx.tilt;
+  // Slow camera drift: the content floats a little, like a handheld virtual camera. 2D only: headless Chrome
+  // can draw 3D transforms combined with blur as a doubled image.
+  const dx = Math.sin(frame / 45) * fx.tilt * 5;
+  const dy = Math.cos(frame / 55) * fx.tilt * 4;
+  const dr = Math.sin(frame / 60) * fx.tilt * 0.12;
   return (
-    <AbsoluteFill style={{ perspective: 1800 }}>
+    <AbsoluteFill>
       <AbsoluteFill style={{
         opacity: 1 - exit,
-        transform: `translate(${shake.x}px, ${shake.y}px) rotate(${shake.r}deg) rotateX(${rx}deg) rotateY(${ry}deg) scale(${push * inScale * (1 + exit * 0.12)})`,
+        transform: `translate(${shake.x + dx}px, ${shake.y + dy}px) rotate(${shake.r + dr}deg) scale(${push * inScale * (1 + exit * 0.12)})`,
         filter: blur > 0.2 ? `blur(${blur}px)` : undefined,
       }}>
         <AbsoluteFill style={inStyle}>

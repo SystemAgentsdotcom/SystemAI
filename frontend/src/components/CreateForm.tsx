@@ -3,8 +3,8 @@
 /** "New video": a full-screen flow, one question per screen, with a live 9:16 preview of the chosen look. */
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, type Job } from "@/lib/api";
-import { Icon, StylePicker, StyleThumb, UsePicker, usePresets, VoicePicker } from "./Choices";
+import { api, type Energy, type Job } from "@/lib/api";
+import { EnergyPicker, Icon, StylePicker, StyleThumb, UsePicker, usePresets, VoicePicker } from "./Choices";
 import { appendExtras, BrollPicker, DEFAULT_EXTRAS, THAudioOptions, type THExtras } from "./TalkingHeadExtras";
 import TourForm from "./TourForm";
 import VideoTourForm from "./VideoTourForm";
@@ -123,6 +123,7 @@ export default function CreateFlow({ password, onCreated, onClose }: { password:
   const [captions, setCaptions] = useState(true);
   const [captionStyle, setCaptionStyle] = useState<"word" | "phrase">("word");
   const [cutSilences, setCutSilences] = useState(true);
+  const [energy, setEnergy] = useState<Energy>("dynamic");
   const [extras, setExtras] = useState<THExtras>(DEFAULT_EXTRAS);
   const [upload, setUpload] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -177,6 +178,7 @@ export default function CreateFlow({ password, onCreated, onClose }: { password:
     form.append("captions", String(captions));
     form.append("template", style);
     form.append("use_case", useCase);
+    if (mode === "voiceover") form.append("energy", energy);
     if (mode === "talking_head") form.append("caption_style", captionStyle);
     form.append("cut_silences", String(cutSilences));
     if (pdf) form.append("pdf", pdf);
@@ -318,6 +320,13 @@ export default function CreateFlow({ password, onCreated, onClose }: { password:
               <h2 className="text-3xl font-bold tracking-tight">Pick a look</h2>
               <p className="mt-2 text-muted">You can switch it after the video is made.</p>
               <div className="mt-8">{presets && <StylePicker styles={presets.styles} value={style} onChange={setStyle} />}</div>
+              {mode === "voiceover" && presets?.energies && (
+                <div className="mt-8">
+                  <h3 className="font-semibold">Animation energy</h3>
+                  <p className="mt-0.5 text-sm text-muted">How strong the motion effects are. The AI picks the effects for each scene.</p>
+                  <div className="mt-3"><EnergyPicker energies={presets.energies} value={energy} onChange={setEnergy} /></div>
+                </div>
+              )}
 
               <details className="group mt-10 rounded-2xl border border-line bg-surface [&_summary::-webkit-details-marker]:hidden">
                 <summary className="flex cursor-pointer list-none items-center justify-between px-5 py-4 font-semibold">

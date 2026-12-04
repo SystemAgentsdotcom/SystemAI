@@ -45,6 +45,8 @@ export type Job = {
   checks?: Check[] | null;
   /** The video type picked when it was made (see Presets.uses). */
   use_case?: string;
+  /** Voice-over: how strong the motion effects are. */
+  energy?: Energy;
   /** Voice-over made from a typed script: the generated voice. */
   tts_options?: { voice: string; speed: string } | null;
 };
@@ -55,7 +57,8 @@ export type StylePreset = { id: string; name: string; description: string; color
 export type UsePreset = { id: string; name: string; icon: string; description: string; style: string; caption_style: "word" | "phrase"; music: string | null };
 export type QuickAction = { id: string; label: string; icon: string; kind: "ai" | "captions"; modes: string[] };
 export type VoicePreset = { id: string; name: string; description: string };
-export type Presets = { styles: StylePreset[]; uses: UsePreset[]; quick_actions: QuickAction[]; voices: VoicePreset[] };
+export type EnergyPreset = { id: Energy; name: string; description: string };
+export type Presets = { styles: StylePreset[]; uses: UsePreset[]; quick_actions: QuickAction[]; voices: VoicePreset[]; energies?: EnergyPreset[] };
 
 // ---------- property tour ----------
 
@@ -175,6 +178,8 @@ export type Scene = {
   items: { label: string; value: number | null }[];
   icon: string;
   motion?: Motion;
+  /** How the words animate in (voice-over scenes). */
+  text_fx?: TextFx;
   /** Extras that pop in on a spoken word (icon chip, word sticker, number badge). */
   accents?: Accent[];
   /** Talking-head videos only. */
@@ -189,11 +194,20 @@ export const BROLL_MOVES: Record<BrollMove, string> = {
   push_in: "Push in", pull_out: "Pull out", pan_left: "Pan left", pan_right: "Pan right", tilt_up: "Tilt up", tilt_down: "Tilt down",
 };
 
-export type Motion = "rise" | "slide" | "zoom" | "reveal" | "blur";
+export type Motion = "rise" | "slide" | "zoom" | "reveal" | "blur" | "wipe" | "whip" | "iris" | "flash" | "glitch";
+export type TextFx = "pop" | "slam" | "letters" | "type" | "glitch" | "wave";
+export type Energy = "calm" | "dynamic" | "hype";
 
 export type Accent = { kind: "icon" | "word" | "number"; word: string; text: string };
 
-export const MOTIONS: Motion[] = ["rise", "slide", "zoom", "reveal", "blur"];
+export const MOTIONS: Motion[] = ["rise", "slide", "zoom", "reveal", "blur", "wipe", "whip", "iris", "flash", "glitch"];
+export const MOTION_NAMES: Record<Motion, string> = {
+  rise: "Rise", slide: "Slide", zoom: "Zoom", reveal: "Reveal", blur: "Blur in",
+  wipe: "Colour wipe", whip: "Whip pan", iris: "Circle reveal", flash: "Flash cut", glitch: "Glitch",
+};
+export const TEXT_FX_NAMES: Record<TextFx, string> = {
+  pop: "Pop", slam: "Slam", letters: "Letters rise", type: "Typewriter", glitch: "Glitch", wave: "Wave",
+};
 
 export const ACCENT_NAMES: Record<Accent["kind"], string> = { icon: "Icon chip", word: "Word sticker", number: "Number badge" };
 
@@ -428,7 +442,7 @@ export const api = {
   startQuickChange: (pw: string, id: string, action: string, scene?: number) =>
     request<Proposal>(`/api/jobs/${id}/revise`, pw, json({ action, scene })),
   /** Same scenes, another look and/or subtitles on/off: renders a new version right away. */
-  restyle: (pw: string, id: string, change: { template?: string; captions?: boolean }) =>
+  restyle: (pw: string, id: string, change: { template?: string; captions?: boolean; energy?: Energy }) =>
     request<Job>(`/api/jobs/${id}/versions`, pw, json(change)),
   presets: (pw: string) => request<Presets>("/api/presets", pw),
   voicePreviewUrl: (voice: string) => `${API_BASE}/api/voices/${voice}/preview`,

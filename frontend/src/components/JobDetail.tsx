@@ -2,10 +2,11 @@
 
 import { useEffect, useState } from "react";
 import {
-  ACCENT_NAMES, api, BROLL_MOVES, fmtTime, LAYOUT_NAMES, mediaUrl, MOTIONS, SCENE_TYPE_NAMES, SPLIT_TYPES,
-  type Accent, type BrollMove, type Check, type Job, type Layout, type Motion, type Plan, type Proposal, type Scene, type SceneType,
+  ACCENT_NAMES, api, BROLL_MOVES, fmtTime, LAYOUT_NAMES, mediaUrl, MOTION_NAMES, MOTIONS, SCENE_TYPE_NAMES, SPLIT_TYPES, TEXT_FX_NAMES,
+  type Accent, type BrollMove, type Check, type Energy, type Job, type Layout, type Motion, type Plan, type Proposal, type Scene, type SceneType,
+  type TextFx,
 } from "@/lib/api";
-import { Icon, StylePicker, usePresets } from "./Choices";
+import { EnergyPicker, Icon, StylePicker, usePresets } from "./Choices";
 import { ProgressBar } from "./JobList";
 import TourEditor from "./TourEditor";
 
@@ -122,7 +123,7 @@ function QuickChanges({ job, password, plannerAi, onChanged }: { job: Job; passw
     }
   };
   const quick = (action: string, scene?: number) => run(async () => setProposal(await api.startQuickChange(password, job.id, action, scene)));
-  const restyle = (change: { template?: string; captions?: boolean }) => run(async () => {
+  const restyle = (change: { template?: string; captions?: boolean; energy?: Energy }) => run(async () => {
     await api.restyle(password, job.id, change);
     onChanged();
   });
@@ -149,6 +150,17 @@ function QuickChanges({ job, password, plannerAi, onChanged }: { job: Job; passw
       <div className="mt-2">
         <StylePicker styles={presets.styles} value={job.template} compact disabled={disabled} onChange={(id) => id !== job.template && restyle({ template: id })} />
       </div>
+
+      {mode === "voiceover" && presets.energies && (
+        <>
+          <h3 className="mt-8 font-semibold">Animation energy</h3>
+          <p className="mt-0.5 text-sm text-muted">Remakes the video with calmer or stronger motion. The scenes stay the same.</p>
+          <div className="mt-2">
+            <EnergyPicker energies={presets.energies} value={job.energy ?? "dynamic"} disabled={disabled}
+              onChange={(id) => id !== (job.energy ?? "dynamic") && restyle({ energy: id })} />
+          </div>
+        </>
+      )}
 
       <h3 className="mt-8 font-semibold">Quick fixes</h3>
       {aiOff && <p className="mt-0.5 text-sm text-amber-700">These need an AI key on the server. Look and subtitles still work.</p>}
@@ -442,11 +454,18 @@ function SceneEditor({ scene, index, beat, th, photos, onChange }: { scene: Scen
           </div>
         )}
         {!th && (
-          <label className="block text-xs text-muted">Entrance
-            <select value={scene.motion ?? "rise"} onChange={(e) => set({ motion: e.target.value as Motion })} className={`${input} mt-1`}>
-              {MOTIONS.map((m) => <option key={m} value={m}>{m[0].toUpperCase() + m.slice(1)}</option>)}
-            </select>
-          </label>
+          <div className="grid grid-cols-2 gap-3">
+            <label className="block text-xs text-muted">Scene entrance
+              <select value={scene.motion ?? "rise"} onChange={(e) => set({ motion: e.target.value as Motion })} className={`${input} mt-1`}>
+                {MOTIONS.map((m) => <option key={m} value={m}>{MOTION_NAMES[m]}</option>)}
+              </select>
+            </label>
+            <label className="block text-xs text-muted">Text animation
+              <select value={scene.text_fx ?? "pop"} onChange={(e) => set({ text_fx: e.target.value as TextFx })} className={`${input} mt-1`}>
+                {(Object.keys(TEXT_FX_NAMES) as TextFx[]).map((f) => <option key={f} value={f}>{TEXT_FX_NAMES[f]}</option>)}
+              </select>
+            </label>
+          </div>
         )}
         {layout !== "broll" && (<div>
           <p className="text-xs text-muted">Extras that pop in on a spoken word {th ? "(speaker shots)" : "(text, number and icon scenes)"}</p>
