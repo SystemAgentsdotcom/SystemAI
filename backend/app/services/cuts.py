@@ -17,6 +17,8 @@ MIN_SHOT = 0.8      # jump cuts closer together than this get no framing change 
 PHRASE_GAP = 0.35   # a pause this long (or a comma / full stop) ends a phrase
 STUTTER_GAP = 0.5   # "the the" said within this time is a stutter
 MAX_RETAKE_WORDS = 14  # longer phrases are real sentences, not abandoned starts
+RETAKE_GAP = 6.0    # a retake can start this long after the abandoned try (a pause to think)
+ONE_LETTER_WORDS = {"i", "a"}  # "I I think", "a a house": one-letter stutters
 FILLERS = {"eh", "em", "emm", "ehm", "uh", "uhm", "um", "umm", "erm", "hmm", "mm", "mmm", "ah", "eee", "eeh"}
 
 
@@ -54,14 +56,26 @@ def _is_retake(a: list[str], b: list[str]) -> bool:
     return len(a) >= 3 and a[0] == b[0] and SequenceMatcher(None, a, b[: len(a)]).ratio() >= 0.75
 
 
+def _cut_off(i: int, words: list[dict], tokens: list[str]) -> bool:
+    """A word broken off and started again: "th- the", "bea- beautiful", "Thi— This"."""
+    if i + 1 >= len(words) or not re.search(r"[-—–]$", words[i]["text"].strip()):
+        return False
+    t, nxt = tokens[i], tokens[i + 1]
+    return bool(t) and not t.isdigit() and (nxt.startswith(t) or t.startswith(nxt)) \
+        and words[i + 1]["start"] - words[i]["end"] < STUTTER_GAP * 2
+
+
 def find_stumbles(words: list[dict]) -> set[int]:
-    """Indexes of words to drop: filler sounds, stutters and abandoned takes."""
+    """Indexes of words to drop: filler sounds, stutters, broken-off words and abandoned takes."""
     drop: set[int] = set()
     tokens = [_norm(w["text"]) for w in words]
     for i, t in enumerate(tokens):
         if t in FILLERS:
             drop.add(i)
-        elif (i + 1 < len(words) and t and t == tokens[i + 1] and len(t) >= 2 and not t.isdigit()
+        elif _cut_off(i, words, tokens):
+            drop.add(i)
+        elif (i + 1 < len(words) and t and t == tokens[i + 1] and (len(t) >= 2 or t in ONE_LETTER_WORDS)
+              and not t.isdigit()
               and not re.search(r"[.!?]$", words[i]["text"])
               and words[i + 1]["start"] - words[i]["end"] < STUTTER_GAP):
             drop.add(i)
@@ -72,7 +86,7 @@ def find_stumbles(words: list[dict]) -> set[int]:
     nxt: list[int] | None = None
     for p in reversed(phrases):
         if nxt is not None and _is_retake([tokens[i] for i in p], [tokens[i] for i in nxt]) \
-                and words[nxt[0]]["start"] - words[p[-1]]["end"] < 3.0:
+                and words[nxt[0]]["start"] - words[p[-1]]["end"] < RETAKE_GAP:
             drop.update(p)
             continue
         nxt = p
@@ -169,11 +183,12 @@ def keep_intervals(words: list[dict], duration: float, removed: list[dict] | Non
 
 
 def cut_plan(words: list[dict], duration: float, silences: bool, stumbles: bool,
-             quiet: list[tuple[float, float]] | None = None
+             quiet: list[tuple[float, float]] | None = None, extra_drop: set[int] | None = None
              ) -> tuple[list[tuple[float, float]] | None, list[dict], int]:
     """(intervals to keep or None, the words that stay, number of words dropped as stumbles).
-    quiet = pauses found in the sound (media.find_silences), used when silences=True."""
-    drop = find_stumbles(words) if stumbles else set()
+    quiet = pauses found in the sound (media.find_silences), used when silences=True.
+    extra_drop = more word indexes to cut (phrases the AI editor marked as not needed, see trim.py)."""
+    drop = (find_stumbles(words) if stumbles else set()) | set(extra_drop or ())
     kept = [w for i, w in enumerate(words) if i not in drop]
     removed = [w for i, w in enumerate(words) if i in drop]
     if not silences and not removed:

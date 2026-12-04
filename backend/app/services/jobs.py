@@ -16,7 +16,7 @@ import uuid
 from pathlib import Path
 
 from app.config import JOB_RETENTION_DAYS, JOBS_DIR, MAX_PAGES, RENDERER_DIR, THEME
-from app.services import broll, checks, cuts, depth, face, media, presets, tour, tts, video_tour
+from app.services import broll, checks, cuts, depth, face, media, presets, tour, trim, tts, video_tour
 from app.services.beats import make_beats
 from app.services.pdf_data import extract_data
 from app.services.planner import plan_scenes, plan_talking_head
@@ -339,8 +339,10 @@ def _process_talking_head(job_id: str) -> None:
 
     step("video")
     found = face.detect(src, info["width"], info["height"], info["duration"])
+    stumbles = opts.get("remove_stumbles", False)
+    ai_drop, ai_phrases = (trim.find_unneeded(words, cuts.find_stumbles(words)) if stumbles else (set(), 0))
     keep, words, dropped = cuts.cut_plan(words, info["duration"], job.get("cut_silences", True),
-                                         opts.get("remove_stumbles", False), quiet)
+                                         stumbles, quiet, extra_drop=ai_drop)
     media.make_proxy(src, d / "proxy.mp4", keep, lambda f: step("video", f),
                      crop_x=face.crop_x(found, info["width"], info["height"]), clean_voice=opts.get("clean_audio", False))
     if keep:
@@ -355,7 +357,7 @@ def _process_talking_head(job_id: str) -> None:
     scenes = broll.assign(scenes, beats, photos)
     write_json({"planner": planner, "beats": beats, "scenes": scenes, "pdf_data": pdf_data, "cuts": keep, "photos": photos,
                 "face": found, "face_y": face.face_y_in_frame(found, info["width"], info["height"]),
-                "stumbles_removed": dropped}, d / "plan.json")
+                "stumbles_removed": dropped, "ai_phrases_removed": ai_phrases}, d / "plan.json")
     _update(job_id, scenes=len(scenes), planner=planner)
 
     step("render")

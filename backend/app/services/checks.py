@@ -52,6 +52,8 @@ def run(video: Path, plan: dict, scenes: list[dict], words: list[dict], duration
 
     if opts.get("remove_stumbles") and plan.get("stumbles_removed"):
         out.append(_item("ok", f"Removed {plan['stumbles_removed']} words from stumbles, fillers and retakes."))
+    if opts.get("remove_stumbles") and plan.get("ai_phrases_removed"):
+        out.append(_item("ok", f"The AI editor cut {plan['ai_phrases_removed']} unneeded phrases (repeats, filler phrases, asides)."))
 
     if not job.get("cut_silences", True):
         gaps = sum(1 for a, b in zip(words, words[1:]) if b["start"] - a["end"] > LONG_PAUSE)

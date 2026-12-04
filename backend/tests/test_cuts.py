@@ -102,3 +102,61 @@ def test_tight_pacing_and_jump_points():
     points = cuts.jump_points(keep)
     assert len(points) == 2 and all(p2 - p1 >= cuts.MIN_SHOT for p1, p2 in zip(points, points[1:]))
     assert cuts.jump_points(None) == [] and cuts.jump_points([(0, 5)]) == []
+
+
+# --- English stumbles ---
+
+def test_one_letter_stutter():
+    w = _words("I I think it's great.")
+    assert _texts(w, cuts.find_stumbles(w)) == "I think it's great."
+
+
+def test_broken_off_words():
+    w = _words("th- the house has a bea- beautiful kitchen.")
+    assert _texts(w, cuts.find_stumbles(w)) == "the house has a beautiful kitchen."
+
+
+def test_hyphen_inside_normal_speech_is_kept():
+    w = _words("It's a well- known area. Two- or three-bedroom homes.")
+    assert cuts.find_stumbles(w) == set()
+
+
+def test_retake_after_a_long_pause():
+    w = _words("We have a pool, we have a pool and a garden.", gap_after={3: 4.0})
+    assert _texts(w, cuts.find_stumbles(w)) == "we have a pool and a garden."
+
+
+def test_retake_window_has_a_limit():
+    w = _words("We have a pool, we have a pool and a garden.", gap_after={3: cuts.RETAKE_GAP + 1})
+    assert cuts.find_stumbles(w) == set()
+
+
+def test_extra_drop_is_cut():
+    w = _words("Hi everyone. You know, so yeah. This house is great.")
+    keep, kept, n = cuts.cut_plan(w, 3.5, silences=False, stumbles=True, extra_drop={2, 3, 4, 5})
+    assert n == 4 and " ".join(x["text"] for x in kept) == "Hi everyone. This house is great."
+
+
+def test_pauses_found_in_a_noisy_recording(tmp_path):
+    """Speech only ~8 dB above the room noise (air conditioning): the pause is still found."""
+    import wave
+
+    import numpy as np
+
+    from app.services import media
+
+    rate = 16000
+    rng = np.random.default_rng(0)
+    noise = rng.normal(0, 0.02, rate * 4)
+    loud = np.zeros(rate * 4)
+    loud[: rate] = 1
+    loud[rate * 3:] = 1                      # talking 0–1 s and 3–4 s, a 2 s pause between
+    signal = noise * (1 + 1.6 * loud)        # ~8 dB louder while talking
+    path = tmp_path / "noisy.wav"
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes((np.clip(signal, -1, 1) * 32767).astype(np.int16).tobytes())
+    quiet = media.find_silences(path)
+    assert any(a <= 1.2 and b >= 2.8 for a, b in quiet)

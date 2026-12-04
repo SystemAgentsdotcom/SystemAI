@@ -181,6 +181,11 @@ def call_cloud(prompt: str, schema: dict, temperature: float = 0.5, images: list
 
 # ---------- public API
 
+def cloud_available() -> bool:
+    """True when a cloud AI key is set."""
+    return _cloud() is not None
+
+
 def available() -> bool:
     """True when some AI (cloud or local) can answer."""
     return _cloud() is not None or ollama_available()
@@ -193,10 +198,11 @@ def label() -> str:
     return f"ollama:{OLLAMA_MODEL}" if ollama_available() else "rules"
 
 
-def call_json(prompt: str, schema: dict, temperature: float = 0.5, images: list[str] | None = None) -> tuple[dict, str]:
+def call_json(prompt: str, schema: dict, temperature: float = 0.5, images: list[str] | None = None,
+              cloud_only: bool = False) -> tuple[dict, str]:
     """Asks the best available AI for a JSON answer. Returns (answer, name of the model that answered).
-    Every configured cloud model in turn (a busy one is skipped quickly), then local Ollama.
-    Raises when none works."""
+    Every configured cloud model in turn (a busy one is skipped quickly), then local Ollama
+    (unless cloud_only: for optional steps that are not worth a slow local model). Raises when none works."""
     errors = []
     for t in _targets():
         try:
@@ -204,6 +210,8 @@ def call_json(prompt: str, schema: dict, temperature: float = 0.5, images: list[
         except Exception as e:  # noqa: BLE001
             log.warning("Cloud AI %s failed: %s", t["label"], str(e)[:300])
             errors.append(str(e)[:200])
+    if cloud_only:
+        raise RuntimeError("No cloud AI available. " + " ".join(errors))
     if errors:
         log.warning("All cloud AI models failed, trying the local AI")
     if ollama_available():

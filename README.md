@@ -72,7 +72,10 @@ Upload raw footage of someone talking to camera (`mode=talking_head`), optionall
 photos for B-roll (each with a short room label). The pipeline:
 1. Whisper transcribes the video's audio. `cuts.py` drops stumbles (fillers like "em/eh", stuttered
    words, abandoned takes: a phrase that the next phrase starts again, so only the last take stays),
-   optionally removes pauses, and remaps the word times.
+   optionally removes pauses, and remaps the word times. Also caught: one-letter stutters ("I I"), broken-off
+   words ("th- the") and retakes up to 6 s later. With a cloud AI key, `trim.py` (the AI editor, one request)
+   also marks repeated sentences, empty filler phrases ("you know", "so yeah") and asides; it never cuts the
+   last phrase or more than 30% of the words (`AI_TRIM`, `AI_TRIM_MAX_SHARE`).
 2. `face.py` samples frames and finds the speaker's face (OpenCV Haar detector, optional dependency).
 3. FFmpeg builds a working copy `proxy.mp4`: 1080×1920, 30 fps, H.264 with short GOPs. Horizontal
    footage is cropped around the face instead of the centre. Optional voice clean-up: high-pass,
