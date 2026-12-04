@@ -66,10 +66,10 @@ VIDEO_TOUR_STEPS = {
 
 # Property tour mode (listing photos).
 TOUR_STEPS = {
-    "photos": (2, 12, "Preparing the photos"),
-    "depth": (12, 30, "AI is measuring depth in each photo"),
-    "plan": (30, 34, "Planning the camera moves"),
-    "render": (34, 98, "Filming the tour"),
+    "photos": (2, 22, "Cleaning & upscaling the photos"),
+    "depth": (22, 34, "AI is measuring depth in each photo"),
+    "plan": (34, 36, "Planning the camera moves"),
+    "render": (36, 98, "Filming the tour"),
     "finish": (98, 100, "Finishing"),
 }
 
@@ -326,7 +326,7 @@ def _process_talking_head(job_id: str) -> None:
     step("photos")
     photos = []
     for i, ph in enumerate(opts.get("broll") or []):
-        width, height = tour.prepare_photo(d / ph["input"], d / f"broll_{i}.jpg")
+        width, height = tour.prepare_photo(d / ph["input"], d / f"broll_{i}.jpg", enhance=True)
         photos.append({"file": f"broll_{i}.jpg", "width": width, "height": height, "label": ph.get("label", ""),
                        "name": ph.get("name", "")})
         step("photos", (i + 1) / len(opts["broll"]))
@@ -519,9 +519,12 @@ def _process_tour(job_id: str) -> None:
 
     step("photos")
     photos = []
+    enhance_on = (data.get("settings") or {}).get("enhance", True)
     for i, name in enumerate(data["photos"]):
-        width, height = tour.prepare_photo(d / name, d / f"photo_{i}.jpg")
-        photos.append({"file": f"photo_{i}.jpg", "depth": None, "width": width, "height": height, "name": name})
+        info: dict = {}
+        width, height = tour.prepare_photo(d / name, d / f"photo_{i}.jpg", enhance=enhance_on, report=info)
+        photos.append({"file": f"photo_{i}.jpg", "depth": None, "width": width, "height": height, "name": name,
+                       "enhanced": {k: info[k] for k in ("upscaled", "denoised", "source") if k in info} or None})
         step("photos", (i + 1) / len(data["photos"]))
 
     step("depth")
