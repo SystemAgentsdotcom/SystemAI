@@ -440,6 +440,42 @@ def download(job_id: str, format: str = ""):
     return FileResponse(path, media_type="video/mp4", filename=f"{safe} v{job['current_version']}{suffix}.mp4")
 
 
+# ---------- Edit cuts (talking head) ----------
+
+@router.get("/jobs/{job_id}/cuts")
+def get_cuts(job_id: str):
+    """Every word of the original footage, the words cut now and the ones the clean-up suggested."""
+    job = _job_or_404(job_id)
+    data = jobs.cut_data(job_id) if job.get("mode") == "talking_head" else None
+    if data is None:
+        raise HTTPException(status_code=409, detail="Cuts can be edited for talking-head videos made after this feature was added.")
+    return data
+
+
+class CutsRequest(BaseModel):
+    removed: list[int]
+    removed_sounds: list[int] = []
+
+
+@router.post("/jobs/{job_id}/cuts", status_code=202)
+def set_cuts(job_id: str, body: CutsRequest):
+    job = _job_or_404(job_id)
+    data = jobs.cut_data(job_id) if job.get("mode") == "talking_head" else None
+    if data is None:
+        raise HTTPException(status_code=409, detail="Cuts can be edited for talking-head videos made after this feature was added.")
+    if not data["can_edit"]:
+        raise HTTPException(status_code=409, detail="The original video is no longer on the server, so the cuts cannot be changed.")
+    n = len(data["words"])
+    removed = sorted({i for i in body.removed if 0 <= i < n})
+    if n and len(removed) >= n:
+        raise HTTPException(status_code=400, detail="Keep at least a few words.")
+    try:
+        sounds = sorted({i for i in body.removed_sounds if 0 <= i < len(data["sounds"])})
+        return jobs.queue_recut(job_id, removed, sounds)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
 # ---------- scenes & revisions ----------
 
 @router.get("/jobs/{job_id}/plan")

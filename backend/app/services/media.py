@@ -85,6 +85,8 @@ def probe_video(path: Path) -> dict:
 
 # Voice clean-up for phone recordings on location: cut rumble, reduce steady noise (wind, hum,
 # air-con, traffic), then even out the level to about -14 LUFS (what Reels/TikTok play at).
+# Fade at each cut (seconds): long enough to remove clicks, short enough not to be heard as a fade.
+CUT_FADE = 0.025
 CLEAN_VOICE = "highpass=f=75,afftdn=nr=12:nf=-30:tn=1,loudnorm=I=-14:TP=-1.5:LRA=11"
 
 
@@ -103,14 +105,31 @@ def make_proxy(src: Path, dst: Path, keep: list[tuple[float, float]] | None, on_
     af = prefix + ((CLEAN_VOICE + ",") if clean_voice else "") + \
         "aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo"
     total = None
-    if keep:
+    if keep and maps:
+        # Video: keep the frames inside the intervals. Audio: every kept piece gets a very short fade in and
+        # out, so a cut never lands mid-waveform (that is heard as a click or pop), then the pieces are joined.
         expr = "+".join(f"between(t,{a:.3f},{b:.3f})" for a, b in keep)
-        vf = f"select='{expr}',setpts=N/FRAME_RATE/TB," + vf
-        af = f"aselect='{expr}',asetpts=N/SR/TB," + af
+        n = len(keep)
+        graph = [f"[0:v:0]select='{expr}',setpts=N/FRAME_RATE/TB,{vf}[vout]",
+                 f"[{maps[1]}]{prefix}asplit={n}" + "".join(f"[s{i}]" for i in range(n))]
+        for i, (a, b) in enumerate(keep):
+            length = b - a
+            fade = min(CUT_FADE, length / 3)
+            graph.append(f"[s{i}]atrim=start={a:.3f}:end={b:.3f},asetpts=PTS-STARTPTS,"
+                         f"afade=t=in:st=0:d={fade:.3f},afade=t=out:st={max(0.0, length - fade):.3f}:d={fade:.3f}[p{i}]")
+        tail = af[len(prefix):]  # the prefix (channel fold-down) was applied before the split
+        graph.append("".join(f"[p{i}]" for i in range(n)) + f"concat=n={n}:v=0:a=1,{tail}[aout]")
         total = sum(b - a for a, b in keep)
+        streams = ["-filter_complex", ";".join(graph), "-map", "[vout]", "-map", "[aout]"]
+    else:
+        if keep:  # no audio track: cut the video only
+            expr = "+".join(f"between(t,{a:.3f},{b:.3f})" for a, b in keep)
+            vf = f"select='{expr}',setpts=N/FRAME_RATE/TB," + vf
+            total = sum(b - a for a, b in keep)
+        streams = ["-map", "0:v:0", *maps, "-vf", vf, *(["-af", af] if maps else [])]
     total = total or probe_video(src)["duration"]
-    args = [_bin("ffmpeg"), "-y", "-hide_banner", "-loglevel", "error", "-i", str(src), "-map", "0:v:0", *maps,
-            "-vf", vf, "-af", af, "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-g", "15",
+    args = [_bin("ffmpeg"), "-y", "-hide_banner", "-loglevel", "error", "-i", str(src), *streams,
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-g", "15",
             "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "-progress", "pipe:1", "-nostats", str(dst)]
     proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace")
     for line in proc.stdout:

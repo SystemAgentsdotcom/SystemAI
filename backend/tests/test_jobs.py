@@ -115,8 +115,20 @@ def test_originals_are_removed_after_the_first_version(tmp_path, monkeypatch):
     monkeypatch.setattr(jobs, "_process_mode", lambda jid: jobs._update(jid, status="done"))
     jobs._process(job_id)
     left = sorted(p.name for p in d.iterdir())
-    assert "input_video.mp4" not in left and "input_broll_0.jpg" not in left
+    # The talking-head footage stays for Edit cuts; the B-roll originals are no longer needed.
+    assert "input_video.mp4" in left and "input_broll_0.jpg" not in left
     assert {"proxy.mp4", "broll_0.jpg", "input_music.mp3"} <= set(left)
+
+
+def test_voiceover_original_is_removed_after_the_first_version(monkeypatch):
+    job_id = jobs.new_job_id()
+    d = jobs.job_dir(job_id)
+    d.mkdir(parents=True)
+    (d / "input_audio.mp3").write_bytes(b"x")
+    jobs.create_job(job_id, "T", "", "a.mp3")
+    monkeypatch.setattr(jobs, "_process_mode", lambda jid: jobs._update(jid, status="done"))
+    jobs._process(job_id)
+    assert not (d / "input_audio.mp3").exists()
 
 
 def test_failed_first_version_keeps_originals(monkeypatch):
