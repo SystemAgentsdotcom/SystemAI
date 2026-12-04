@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import queue
 import shutil
 import threading
@@ -348,29 +349,76 @@ def _process_talking_head(job_id: str) -> None:
     step("video")
     found = face.detect(src, info["width"], info["height"], info["duration"])
     stumbles = opts.get("remove_stumbles", False)
-    ai_drop, ai_phrases = (trim.find_unneeded(words, cuts.find_stumbles(words)) if stumbles else (set(), 0))
-    keep, words, dropped = cuts.cut_plan(words, info["duration"], job.get("cut_silences", True),
-                                         stumbles, quiet, extra_drop=ai_drop)
+    suggested: set[int] = set()
+    ai_phrases = 0
+    if stumbles:
+        suggested = cuts.find_stumbles(words)
+        ai_drop, ai_phrases = trim.find_unneeded(words, suggested)
+        suggested |= ai_drop
+    # Everything needed to cut the footage again later (Edit cuts): the original stays on disk too.
+    write_json({"words": words, "suggested": sorted(suggested), "removed": sorted(suggested), "quiet": quiet,
+                "duration": info["duration"], "width": info["width"], "height": info["height"], "face": found,
+                "ai_phrases": ai_phrases}, d / "cuts.json")
+    _cut_plan_render(job_id, sorted(suggested), "First version", step, pdf_data=pdf_data, photos=photos)
+
+
+def _cut_plan_render(job_id: str, removed: list[int], note: str, step, pdf_data=None, photos=None) -> None:
+    """Cuts the original footage (pauses + the `removed` words), prepares the working copy, plans the
+    scenes for the new timing and renders a version. Used for the first version and for Edit cuts."""
+    d = job_dir(job_id)
+    job = get_job(job_id)
+    opts = job.get("th_options") or {}
+    data = json.loads((d / "cuts.json").read_text(encoding="utf-8"))
+    src = next(d.glob("input_video.*"), None)
+    if src is None:
+        raise RuntimeError("The original video is no longer on the server, so the cuts cannot be changed.")
+    if pdf_data is None or photos is None:
+        old = json.loads((d / "plan.json").read_text(encoding="utf-8")) if (d / "plan.json").exists() else {}
+        pdf_data = old.get("pdf_data") if pdf_data is None else pdf_data
+        photos = (old.get("photos") or []) if photos is None else photos
+    words_all, duration_in, found = data["words"], data["duration"], data.get("face")
+    keep, words, dropped = cuts.cut_plan(words_all, duration_in, job.get("cut_silences", True), False,
+                                         data.get("quiet"), extra_drop=set(removed))
     media.make_proxy(src, d / "proxy.mp4", keep, lambda f: step("video", f),
-                     crop_x=face.crop_x(found, info["width"], info["height"]), clean_voice=opts.get("clean_audio", False))
+                     crop_x=face.crop_x(found, data["width"], data["height"]), clean_voice=opts.get("clean_audio", False))
     if keep:
         words = cuts.remap_words(words, keep)
     duration = media.audio_duration(d / "proxy.mp4")
     (d / "transcript.json").write_text(json.dumps(words, ensure_ascii=False), encoding="utf-8")
-    _update(job_id, duration_seconds=round(duration, 2), seconds_removed=round(info["duration"] - duration, 1) if keep else 0)
+    data["removed"] = sorted(removed)
+    write_json(data, d / "cuts.json")
+    _update(job_id, duration_seconds=round(duration, 2), seconds_removed=round(duration_in - duration, 1) if keep else 0)
 
     step("plan")
     beats = make_beats(words, duration, target=TH_BEAT_SECONDS)
-    scenes, planner = plan_talking_head(beats, pdf_data, language, presets.use(job.get("use_case"))["brief"])
+    scenes, planner = plan_talking_head(beats, pdf_data, job.get("language"), presets.use(job.get("use_case"))["brief"])
     scenes = broll.assign(scenes, beats, photos)
     write_json({"planner": planner, "beats": beats, "scenes": scenes, "pdf_data": pdf_data, "cuts": keep, "photos": photos,
-                "face": found, "face_y": face.face_y_in_frame(found, info["width"], info["height"]),
-                "stumbles_removed": dropped, "ai_phrases_removed": ai_phrases}, d / "plan.json")
+                "face": found, "face_y": face.face_y_in_frame(found, data["width"], data["height"]),
+                "stumbles_removed": dropped, "ai_phrases_removed": data.get("ai_phrases", 0) if note == "First version" else 0},
+               d / "plan.json")
     _update(job_id, scenes=len(scenes), planner=planner)
 
     step("render")
-    _render_version(job_id, scenes, job["template"], job.get("captions", True), "First version",
+    _render_version(job_id, scenes, job["template"], job.get("captions", True), note,
                     progress=lambda f: step("render", f))
+
+
+def queue_recut(job_id: str, removed: list[int]) -> dict:
+    """Edit cuts: cut the original footage again with the user's choice of removed words."""
+    return _queue_render(job_id, {"recut": sorted(set(removed)), "note": "Edited cuts"})
+
+
+def cut_data(job_id: str) -> dict | None:
+    """Words of the original footage with the current and the suggested cuts (None for older videos)."""
+    d = job_dir(job_id)
+    if not (d / "cuts.json").exists():
+        return None
+    data = json.loads((d / "cuts.json").read_text(encoding="utf-8"))
+    src = next(d.glob("input_video.*"), None)
+    return {"words": data["words"], "removed": data.get("removed", []), "suggested": data.get("suggested", []),
+            "duration": data["duration"], "can_edit": src is not None,
+            "video_url": f"/media/{job_id}/{src.name}" if src is not None else None}
 
 
 def _render_tour_version(job_id: str, shots: list[dict], settings: dict, note: str, progress=None) -> None:
@@ -484,11 +532,18 @@ def _process_tour(job_id: str) -> None:
 # (proxy.mp4, audio.wav, photo_N.jpg, broll_N.jpg). A phone video can be 2 GB, so they are removed
 # once the first version exists.
 _ORIGINALS = ("input_video.*", "input_audio.*", "input_photo_*", "input_broll_*", "input_clip_*")
+KEEP_TH_ORIGINAL = os.getenv("KEEP_TALKING_HEAD_ORIGINAL", "1").strip().lower() not in ("0", "false", "no", "off")
 
 
 def _drop_originals(job_id: str) -> None:
     d = job_dir(job_id)
+    keep = set()
+    # Talking head: the original footage stays, so the cuts can be edited later (Edit cuts).
+    if (get_job(job_id) or {}).get("mode") == "talking_head" and KEEP_TH_ORIGINAL:
+        keep.add("input_video.*")
     for pattern in _ORIGINALS:
+        if pattern in keep:
+            continue
         for path in d.glob(pattern):
             path.unlink(missing_ok=True)
 
@@ -564,7 +619,11 @@ def _worker() -> None:
                     _process(item_id)
                 else:
                     _update(item_id, status="processing", stage="Rendering revision", progress=2)
-                    if get_job(item_id).get("mode") == "property_tour":
+                    if "recut" in payload:
+                        step = lambda name, f=0.0, jid=item_id: _step(jid, name, f, TH_STEPS)  # noqa: E731
+                        step("video")
+                        _cut_plan_render(item_id, payload["recut"], payload.get("note") or "Edited cuts", step)
+                    elif get_job(item_id).get("mode") == "property_tour":
                         _render_tour_version(item_id, payload["shots"], payload["settings"], payload["note"])
                     else:
                         _render_version(item_id, payload["scenes"], payload["template"], payload["captions"], payload["note"],
