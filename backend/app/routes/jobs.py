@@ -386,7 +386,9 @@ def get_tour(job_id: str):
     data = jobs.tour_data(job_id)
     photos = [{"index": i, "url": f"/media/{job_id}/{p['file']}", "width": p["width"], "height": p["height"],
                "depth": bool(p.get("depth")), "name": p.get("name", "")} for i, p in enumerate(data["photos"])]
-    settings = {k: v for k, v in data["settings"].items() if k != "music_file"}
+    # clean_settings also turns options that no longer exist (e.g. the removed "walk" transition) into defaults.
+    has_upload = bool(data["settings"].get("music_file"))
+    settings = tour.clean_settings({k: v for k, v in data["settings"].items() if k != "music_file"}, has_upload)
     return {"photos": photos, "shots": data["shots"], "resolved": data["resolved"], "settings": settings,
             "has_music_upload": bool(data["settings"].get("music_file"))}
 

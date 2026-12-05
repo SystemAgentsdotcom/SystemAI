@@ -120,3 +120,10 @@ def test_reel_auto_moves_fly_in_first_and_never_repeat():
     assert all(a != b for a, b in zip(moves, moves[1:]))
     props = tour.build_props(shots, photos, tour.clean_settings({"style": "reel", "transition": "cut"}), "vertical", lambda n: n)
     assert props["style"] == "reel"
+
+
+def test_settings_from_removed_options_fall_back_to_defaults():
+    # Tours saved while the "walk" transition and the camera setting existed still open and render.
+    s = tour.clean_settings({"transition": "walk", "motion": "photo", "depth_strength": 0.5, "look": "warm"})
+    assert s["transition"] == "crossfade" and s["look"] == "warm"
+    assert "motion" not in s and "depth_strength" not in s
