@@ -25,8 +25,8 @@ export default function TourEditor({ job, password, onSaved }: { job: Job; passw
   useEffect(() => {
     api.getTour(password, job.id).then(
       (raw) => {
-        // Tours made before styles existed are "classic".
-        const p = { ...raw, settings: { ...raw.settings, style: raw.settings.style ?? "classic" } };
+        // Tours made before styles existed are "classic"; before the camera setting, "depth".
+        const p = { ...raw, settings: { ...raw.settings, style: raw.settings.style ?? "classic", motion: raw.settings.motion ?? "depth" } };
         setPlan(p);
         setShots(p.shots);
         setSettings(p.settings);
@@ -97,7 +97,7 @@ export default function TourEditor({ job, password, onSaved }: { job: Job; passw
           </div>
         </div>
       )}
-      {!plan.photos.some((p) => p.depth) && (
+      {settings.motion === "depth" && !plan.photos.some((p) => p.depth) && (
         <p className="mt-3 rounded-lg bg-surface-2 px-3 py-2 text-xs text-muted">Depth AI was not available for this tour, so camera moves are flat (no 3D parallax).</p>
       )}
 
