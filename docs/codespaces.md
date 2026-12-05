@@ -34,7 +34,13 @@ Keep the address; it **stays the same** every time you start the codespace again
 
 1. Open https://github.com/codespaces
 2. Click your existing **SystemAI** codespace. Wait 1–2 minutes until it opens.
-3. The website starts automatically and **updates itself** to the newest code on GitHub first.
+3. A terminal named **Start website + keep awake** opens by itself and goes through three steps:
+   1. **Checking for a new version**: downloads the newest code from GitHub and installs it (1–3 minutes
+      extra only when there is new code).
+   2. **Starting the website**: shows the address when the website is ready. If the website was already
+      running the newest version, it is left running, so nobody using it is interrupted.
+   3. **Keeping the codespace awake** (see *Recommended settings*).
+
    Open the address from `LINK-WEBSITE.txt`.
 
 If the website does not open, type this in the codespace terminal and press Enter:
@@ -70,8 +76,8 @@ Open https://github.com/settings/codespaces:
 
 **Staying on while others use the website:** people visiting the website do not count as activity for
 GitHub, so on its own the codespace would stop after its idle timeout. When the codespace opens in the
-browser, a terminal named **Keep codespace awake** starts by itself (`scripts/codespace-keep-awake.sh`) and
-keeps it on for **4 hours** (longer while a video is still being made). Leave the codespace tab open and the
+browser, the terminal **Start website + keep awake** (`scripts/codespace-login.sh`), after updating and
+starting the website, keeps it on for **4 hours** (longer while a video is still being made). Leave the codespace tab open and the
 computer awake. Stop it early with **Ctrl+C** in that terminal. Codespaces variables: `KEEP_AWAKE=0` turns it
 off, `KEEP_AWAKE_HOURS=8` changes the limit (`0` = no limit). Every hour it runs uses the free quota.
 If VS Code asks whether to allow automatic tasks, choose **Allow**.
