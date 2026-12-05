@@ -169,7 +169,7 @@ export const STYLE_NAMES: Record<TourStyle, { name: string; desc: string }> = {
 export const withStyle = (s: TourSettings, style: TourStyle): TourSettings =>
   style === "reel"
     ? { ...s, style, transition: "cut", look: "cinematic", title: "", subtitle: "", outro: "" }
-    : { ...s, style, transition: "crossfade", transition_seconds: 0.6 };
+    : { ...s, style, transition: "walk", transition_seconds: 0.8 };
 
 export const CAMERA_NAMES: Record<TourMotion, { name: string; desc: string }> = {
   photo: { name: "Real photo", desc: "Every frame is your original photo, filmed like a smooth room walk-through" },
@@ -177,8 +177,8 @@ export const CAMERA_NAMES: Record<TourMotion, { name: string; desc: string }> = 
 };
 
 export const TRANSITION_NAMES: Record<TourTransition, string> = {
-  crossfade: "Crossfade (smooth blur dissolve)",
   walk: "Walk-through (step into the next room)",
+  crossfade: "Crossfade",
   whip: "Whip pan",
   dip_black: "Dip to black",
   zoom: "Zoom through",

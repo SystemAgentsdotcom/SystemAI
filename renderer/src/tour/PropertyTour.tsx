@@ -54,15 +54,12 @@ const Shot: React.FC<{ shot: TourShot; index: number; count: number; props: Tour
   let zoomStreak: number | undefined;
   switch (props.transition) {
     case "walk": {
-      // Walking into the next room: a blur dissolve (like the crossfade) with a little more forward step.
-      // The old room moves gently toward the camera and softens, the next room settles in sharp; the softening
-      // hides the moment both rooms are on screen, so it never reads as a double image.
-      const scaleAt = (f: number) => (1.06 - 0.06 * enterAt(f)) * (1 + 0.12 * exitAt(f));
-      opacity = enter;
+      // Walking into the next room: the old room keeps moving toward the camera (as if stepping through it)
+      // while the next room fades in already moving, then settles. Real motion blur on the step.
+      const scaleAt = (f: number) => (1.1 - 0.1 * enterAt(f)) * (1 + 0.3 * exitAt(f));
+      opacity = index > 0 ? interpolate(frame, [0, T * 0.75], [0, 1], { ...CLAMP, easing: SMOOTH }) : 1;
       transform = `scale(${scaleAt(frame)})`;
       zoomStreak = Math.log(scaleAt(frame) / scaleAt(frame - 0.5));
-      const soft = Math.max(index > 0 && enter < 1 ? Math.sin(Math.PI * enter) : 0, Math.sin(Math.PI * exit)) * 6;
-      filter = soft > 0.3 ? `blur(${soft}px)` : "";
       break;
     }
     case "crossfade": {
