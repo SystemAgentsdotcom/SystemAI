@@ -85,7 +85,7 @@ const tourSampleProps: TourProps = {
   height: 1920,
   durationInFrames: fps * 6,
   shots: [],
-  transition: "walk",
+  transition: "crossfade",
   transitionFrames: 18,
   look: "cinematic",
   grain: true,
