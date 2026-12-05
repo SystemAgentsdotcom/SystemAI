@@ -84,9 +84,7 @@ export type TourMove =
   | "orbit_left" | "orbit_right" | "crane_up" | "dolly_diagonal" | "fly_in" | "spin_in" | "spin_out";
 /** classic: smooth cinematic tour; reel: fast social-media cut (speed ramps, motion blur, bolder moves). */
 export type TourStyle = "classic" | "reel";
-export type TourTransition = "walk" | "crossfade" | "whip" | "dip_black" | "zoom" | "cut";
-/** photo: every frame is the original photo; depth: 2.5D parallax from the AI depth map. */
-export type TourMotion = "photo" | "depth";
+export type TourTransition = "crossfade" | "whip" | "dip_black" | "zoom" | "cut";
 export type TourLook = "natural" | "warm" | "cinematic" | "bright";
 export type TourFormat = "vertical" | "horizontal";
 
@@ -94,10 +92,6 @@ export type TourShot = { photo: number; move: TourMove | "auto"; duration: numbe
 
 export type TourSettings = {
   style: TourStyle;
-  /** Tours made before this setting existed are "depth". */
-  motion?: TourMotion;
-  /** 3D parallax strength in "depth" motion, 0.2 … 1. */
-  depth_strength?: number;
   formats: TourFormat[];
   transition: TourTransition;
   transition_seconds: number;
@@ -169,15 +163,9 @@ export const STYLE_NAMES: Record<TourStyle, { name: string; desc: string }> = {
 export const withStyle = (s: TourSettings, style: TourStyle): TourSettings =>
   style === "reel"
     ? { ...s, style, transition: "cut", look: "cinematic", title: "", subtitle: "", outro: "" }
-    : { ...s, style, transition: "walk", transition_seconds: 0.8 };
-
-export const CAMERA_NAMES: Record<TourMotion, { name: string; desc: string }> = {
-  photo: { name: "Real photo", desc: "Every frame is your original photo, filmed like a smooth room walk-through" },
-  depth: { name: "3D depth", desc: "AI depth gives a 3D parallax effect (can look like a 3D model)" },
-};
+    : { ...s, style, transition: "crossfade", transition_seconds: 0.6 };
 
 export const TRANSITION_NAMES: Record<TourTransition, string> = {
-  walk: "Walk-through (step into the next room)",
   crossfade: "Crossfade",
   whip: "Whip pan",
   dip_black: "Dip to black",

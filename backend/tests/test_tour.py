@@ -16,7 +16,7 @@ def test_clean_settings_defaults_and_limits():
     s = tour.clean_settings({"formats": ["horizontal", "vertical", "square"], "transition": "nope", "transition_seconds": 9,
                              "look": "warm", "music": "upload", "title": "  A   house  ", "music_volume": -3})
     assert s["formats"] == ["horizontal", "vertical"]
-    assert s["transition"] == "walk" and s["transition_seconds"] == 1.5
+    assert s["transition"] == "crossfade" and s["transition_seconds"] == 1.5
     assert s["look"] == "warm" and s["title"] == "A house" and s["music_volume"] == 0.0
     assert s["music"] == "none"  # "upload" without an uploaded file
     assert tour.clean_settings({"music": "upload"}, has_music_upload=True)["music"] == "upload"
@@ -57,7 +57,7 @@ def test_timeline_overlaps_for_crossfade_only():
 def test_build_props_both_formats():
     photos = [{"file": "photo_0.jpg", "depth": "depth_0.png", "width": 1200, "height": 800},
               {"file": "photo_1.jpg", "depth": None, "width": 800, "height": 1200}]
-    settings = tour.clean_settings({"music": "builtin:warm-ambient", "title": "Villa", "motion": "depth"})
+    settings = tour.clean_settings({"music": "builtin:warm-ambient", "title": "Villa"})
     shots = tour.clean_shots([], 2)
     v = tour.build_props(shots, photos, settings, "vertical", lambda n: f"http://x/{n}")
     h = tour.build_props(shots, photos, settings, "horizontal", lambda n: f"http://x/{n}")
@@ -120,42 +120,3 @@ def test_reel_auto_moves_fly_in_first_and_never_repeat():
     assert all(a != b for a, b in zip(moves, moves[1:]))
     props = tour.build_props(shots, photos, tour.clean_settings({"style": "reel", "transition": "cut"}), "vertical", lambda n: n)
     assert props["style"] == "reel"
-
-
-def test_real_photo_motion_is_the_default_and_never_uses_depth():
-    s = tour.clean_settings({})
-    assert s["motion"] == "photo" and s["transition"] == "walk"
-    assert tour.clean_settings({"motion": "nope"})["motion"] == "photo"
-    assert tour.clean_settings({"motion": "depth", "depth_strength": 7})["depth_strength"] == 1.0
-    photos = [{"file": "photo_0.jpg", "depth": "depth_0.png", "width": 1200, "height": 800}]
-    props = tour.build_props(tour.clean_shots([], 1), photos, s, "horizontal", lambda n: f"http://x/{n}")
-    assert props["motion"] == "photo" and props["depthStrength"] == 0
-    assert props["shots"][0]["depthSrc"] is None  # the photo is never warped
-    depth = tour.build_props(tour.clean_shots([], 1), photos, tour.clean_settings({"motion": "depth", "depth_strength": 0.4}),
-                             "horizontal", lambda n: f"http://x/{n}")
-    assert depth["shots"][0]["depthSrc"] == "http://x/depth_0.png" and depth["depthStrength"] == 0.4
-
-
-def test_walk_transition_overlaps_shots():
-    shots = [{"photo": 0, "move": "push_in", "duration": 3.0, "intensity": 1}] * 2
-    spans, total, trans = tour.timeline(shots, tour.clean_settings({"transition": "walk", "transition_seconds": 0.8}))
-    assert trans == 24 and spans[1][0] == 90 - 24 and total == 180 - 24
-
-
-def test_real_photo_auto_moves_walk_forward_without_repeats():
-    photos = [{"width": 1200, "height": 1000}] * 8
-    moves = [s["move"] for s in tour.resolve_moves(tour.clean_shots([], 8), photos, 1.2, "classic", "photo")]
-    assert moves[0] == "push_in" and moves[-1] == "pull_out"
-    assert all(a != b for a, b in zip(moves, moves[1:]))
-    assert moves.count("push_in") >= 3  # mostly walking into rooms
-    assert not {"orbit_left", "orbit_right", "crane_up", "spin_in", "spin_out", "fly_in"} & set(moves)
-
-
-def test_old_tours_keep_their_3d_look_when_edited(signed_in, monkeypatch):
-    job = {"mode": "property_tour", "current_version": 1}
-    monkeypatch.setattr("app.routes.jobs._job_or_404", lambda job_id: job)
-    monkeypatch.setattr(jobs, "tour_data", lambda job_id: {
-        "photos": [{"file": "photo_0.jpg", "width": 10, "height": 10}], "shots": [], "resolved": [],
-        "settings": {"style": "classic", "transition": "crossfade"}})
-    settings = signed_in.get("/api/jobs/x/tour").json()["settings"]
-    assert settings["motion"] == "depth" and settings["depth_strength"] == 1.0

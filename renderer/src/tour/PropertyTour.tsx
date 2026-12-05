@@ -1,15 +1,13 @@
 import React from "react";
 import { AbsoluteFill, Audio, Easing, interpolate, Sequence, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
 import { THEMES } from "../themes";
-import { cameraAt, gimbalFloat, reelTime } from "./camera";
+import { cameraAt, reelTime } from "./camera";
 import { DepthPhoto } from "./DepthPhoto";
 import type { TourProps, TourShot, TourTransition } from "./types";
 
 /*
- * Cinematic property tour: one camera move per photo, transitions between photos, a colour grade,
- * optional title / closing card, letterbox bars and a music bed.
- * motion "photo": the original photo is only moved and scaled (gimbal-like float, walk-through transitions);
- * motion "depth": 2.5D parallax from the depth map, at depthStrength.
+ * Cinematic property tour: one camera move per photo (2.5D with a depth map), transitions between
+ * photos, a colour grade, optional title / closing card, letterbox bars and a music bed.
  */
 
 const CLAMP = { extrapolateLeft: "clamp", extrapolateRight: "clamp" } as const;
@@ -20,21 +18,17 @@ const TITLE_FONT = THEMES.minimal.titleFont;
 const BODY_FONT = THEMES.modern.bodyFont;
 
 /** Whether the next photo starts before this one ends (both are on screen during the transition). */
-export const overlaps = (t: TourTransition) => t === "walk" || t === "crossfade" || t === "whip" || t === "zoom";
+export const overlaps = (t: TourTransition) => t === "crossfade" || t === "whip" || t === "zoom";
 
 const Shot: React.FC<{ shot: TourShot; index: number; count: number; props: TourProps }> = ({ shot, index, count, props }) => {
   const frame = useCurrentFrame(); // local to this shot's Sequence
   const { width, height } = useVideoConfig();
   const T = Math.max(1, props.transitionFrames);
   const dur = shot.durationInFrames;
-  const { fps } = useVideoConfig();
   const reel = props.style === "reel";
-  const realPhoto = props.motion === "photo";
-  const depth = shot.depthSrc ? props.depthStrength ?? 1 : 0;
   const at = (f: number) => {
     const t = f / Math.max(1, dur - 1);
-    const cam = cameraAt(shot.move, reel ? reelTime(t) : t, shot.width / shot.height, width / height, shot.intensity, depth);
-    return realPhoto && !reel ? gimbalFloat(cam, f / fps, index * 1.9) : cam;
+    return cameraAt(shot.move, reel ? reelTime(t) : t, shot.width / shot.height, width / height, shot.intensity, !!shot.depthSrc);
   };
   const camera = at(frame);
   // Motion blur on every camera move: the shutter is open for the second half of each frame (180°), so fast
@@ -53,15 +47,6 @@ const Shot: React.FC<{ shot: TourShot; index: number; count: number; props: Tour
   let streak: [number, number] | undefined;
   let zoomStreak: number | undefined;
   switch (props.transition) {
-    case "walk": {
-      // Walking into the next room: the old room keeps moving toward the camera (as if stepping through it)
-      // while the next room fades in already moving, then settles. Real motion blur on the step.
-      const scaleAt = (f: number) => (1.1 - 0.1 * enterAt(f)) * (1 + 0.3 * exitAt(f));
-      opacity = index > 0 ? interpolate(frame, [0, T * 0.75], [0, 1], { ...CLAMP, easing: SMOOTH }) : 1;
-      transform = `scale(${scaleAt(frame)})`;
-      zoomStreak = Math.log(scaleAt(frame) / scaleAt(frame - 0.5));
-      break;
-    }
     case "crossfade": {
       // Blur dissolve: the old room drifts forward and softens while the new one settles in sharp.
       const scaleAt = (f: number) => (1.05 - 0.05 * enterAt(f)) * (1 + 0.05 * exitAt(f));
