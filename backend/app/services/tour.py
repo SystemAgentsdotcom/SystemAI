@@ -37,8 +37,8 @@ DEFAULT_SETTINGS = {
     # How strong the 3D parallax is in "depth" motion (1 = the original, strong effect).
     "depth_strength": 0.5,
     "formats": ["vertical"],
-    "transition": "walk",
-    "transition_seconds": 0.8,
+    "transition": "crossfade",
+    "transition_seconds": 0.6,
     "look": "cinematic",
     "grain": True,
     "letterbox": False,

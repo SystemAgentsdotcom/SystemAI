@@ -16,7 +16,7 @@ def test_clean_settings_defaults_and_limits():
     s = tour.clean_settings({"formats": ["horizontal", "vertical", "square"], "transition": "nope", "transition_seconds": 9,
                              "look": "warm", "music": "upload", "title": "  A   house  ", "music_volume": -3})
     assert s["formats"] == ["horizontal", "vertical"]
-    assert s["transition"] == "walk" and s["transition_seconds"] == 1.5
+    assert s["transition"] == "crossfade" and s["transition_seconds"] == 1.5
     assert s["look"] == "warm" and s["title"] == "A house" and s["music_volume"] == 0.0
     assert s["music"] == "none"  # "upload" without an uploaded file
     assert tour.clean_settings({"music": "upload"}, has_music_upload=True)["music"] == "upload"
@@ -124,7 +124,7 @@ def test_reel_auto_moves_fly_in_first_and_never_repeat():
 
 def test_real_photo_motion_is_the_default_and_never_uses_depth():
     s = tour.clean_settings({})
-    assert s["motion"] == "photo" and s["transition"] == "walk"
+    assert s["motion"] == "photo" and s["transition"] == "crossfade" and s["transition_seconds"] == 0.6
     assert tour.clean_settings({"motion": "nope"})["motion"] == "photo"
     assert tour.clean_settings({"motion": "depth", "depth_strength": 7})["depth_strength"] == 1.0
     photos = [{"file": "photo_0.jpg", "depth": "depth_0.png", "width": 1200, "height": 800}]

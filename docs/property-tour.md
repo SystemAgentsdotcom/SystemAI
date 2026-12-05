@@ -11,8 +11,7 @@ The third mode of the website: **listing photos → cinematic tour video**, free
    "Auto" picks a different move for every photo.
 4. Pick the **camera**:
    - **Real photo** (default): every frame is your original photo, only moved and scaled like a smooth gimbal
-     walking through the rooms. Nothing in the rooms is changed, warped or invented. Joined with
-     **Walk-through** transitions (the camera steps forward into the next room).
+     walking through the rooms. Nothing in the rooms is changed, warped or invented.
    - **3D depth**: the AI depth map gives a 3D parallax effect, with a **3D strength** slider (Subtle to Strong).
      Strong settings can make rooms look like a 3D model; straight lines may bend.
 5. Pick the **style**: **Cinematic** (slow, smooth moves, 3.5 s per photo) or **Social reel** (a fast
@@ -36,7 +35,7 @@ rendered as a new version. Earlier versions can still be used again.
 | Camera moves | Push in, pull out, pan, tilt, orbit, crane up, diagonal glide, fly in, spin in / out (camera roll). Auto adapts to the photo's shape and style and avoids the same move twice in a row | `tour.py` (`auto_move`), `renderer/src/tour/camera.ts` |
 | Social reel | Each shot bursts in fast and settles (speed ramp, `reelTime`); fast frames get real motion blur (several camera positions averaged in the shader) | `camera.ts`, `DepthPhoto.tsx` |
 | Render | WebGL: colour grade, vignette and film grain; in 3D depth mode every pixel is also shifted according to its depth (2.5D parallax + dolly) | `renderer/src/tour/` |
-| Transitions | Walk-through (the old room keeps moving toward the camera while the next room fades in), crossfade, whip pan (with motion blur), dip to black, zoom through, cut | `PropertyTour.tsx` |
+| Transitions | Crossfade (default: blur dissolve), walk-through (a blur dissolve with a gentle step forward), whip pan (with motion blur), dip to black, zoom through, cut | `PropertyTour.tsx` |
 | Music | 3 built-in tracks made for this project (free for commercial use), or upload your own. Automatic fade in/out | `scripts/make_music.py` |
 
 Depth is always measured, so a tour can be switched between Real photo and 3D depth in the editor. Without the
