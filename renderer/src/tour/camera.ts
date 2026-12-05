@@ -41,17 +41,6 @@ const rollCover = (roll: number, frameAspect: number, imgAspect: number) => {
 };
 
 /**
- * A gimbal operator walking through a room: the frame floats very slightly (a few thousandths of the photo)
- * and breathes in and out, so a flat photo feels filmed rather than scanned. `sec` is seconds into the shot.
- */
-export const gimbalFloat = (camera: Camera, sec: number, seed: number): Camera => {
-  const a = 0.0022;
-  const dx = a * (Math.sin(sec * 1.7 + seed) + 0.5 * Math.sin(sec * 0.63 + seed * 2.1));
-  const dy = a * 0.8 * (Math.sin(sec * 1.21 + seed * 1.3) + 0.5 * Math.sin(sec * 0.47 + seed * 0.7));
-  return { ...camera, cx: camera.cx + dx, cy: camera.cy + dy, zoom: camera.zoom * (1.012 + 0.004 * Math.sin(sec * 0.9 + seed)) };
-};
-
-/**
  * Social-reel timing: the camera bursts in fast (each cut lands mid-motion) and settles toward the end,
  * like a drone or gimbal shot that was speed-ramped in the edit.
  */
@@ -60,14 +49,11 @@ export const reelTime = (t: number) => {
   return 1 - Math.pow(1 - c, 2.4);
 };
 
-/**
- * depth: whether (true / false) or how strongly (0 … 1) the depth map shifts pixels. 0 / false gives flat
- * moves where the photo is only moved and scaled, never warped.
- */
-export const cameraAt = (move: TourMove, t: number, imgAspect: number, frameAspect: number, intensity = 1, depth: boolean | number = true): Camera => {
+export const cameraAt = (move: TourMove, t: number, imgAspect: number, frameAspect: number, intensity = 1, hasDepth = true): Camera => {
   const p = glide(t);
   const k = Math.max(0.2, Math.min(1.6, intensity));
-  const par = typeof depth === "number" ? Math.max(0, Math.min(1, depth)) : depth ? 1 : 0;
+  // Without depth there is no parallax, so lean a little more on zoom and travel.
+  const par = hasDepth ? 1 : 0;
   const base = 1.1; // headroom so parallax never shows the photo's edge
   const c = (zoom: number, cx = 0.5, cy = 0.5, px = 0, py = 0, dolly = 0, roll = 0): Camera =>
     ({ zoom: zoom * rollCover(roll, frameAspect, imgAspect), cx, cy, px: px * par, py: py * par, dolly: dolly * par, roll });

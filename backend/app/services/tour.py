@@ -2,13 +2,8 @@
 
 Pipeline: photos are prepared (EXIF rotation, size), a depth model estimates near/far for each photo,
 every photo gets its own camera move (or the one the user picked), and the PropertyTour Remotion
-composition renders the camera moves, transitions, colour grade, titles and music, in vertical
+composition renders the 2.5D camera moves, transitions, colour grade, titles and music, in vertical
 (9:16) and/or horizontal (16:9) format.
-
-Camera ("motion"):
-  photo  the default: every frame is the original photo, filmed with smooth gimbal-like moves
-         (pan, push in, glide) and walk-through transitions; nothing in the room is changed or invented.
-  depth  2.5D: pixels are shifted by the AI depth map (parallax), at "depth_strength".
 """
 from __future__ import annotations
 
@@ -22,9 +17,7 @@ MOVES = ["push_in", "pull_out", "pan_left", "pan_right", "tilt_up", "tilt_down",
          "orbit_left", "orbit_right", "crane_up", "dolly_diagonal", "fly_in", "spin_in", "spin_out"]
 # classic: smooth cinematic tour; reel: fast social-media cut (speed ramps, motion blur, bolder moves).
 STYLES = ["classic", "reel"]
-# walk: the camera steps forward into the next room (the room tour transition).
-TRANSITIONS = ["walk", "crossfade", "whip", "dip_black", "zoom", "cut"]
-MOTIONS = ["photo", "depth"]
+TRANSITIONS = ["crossfade", "whip", "dip_black", "zoom", "cut"]
 LOOKS = ["natural", "warm", "cinematic", "bright"]
 FORMATS = {"vertical": (1080, 1920), "horizontal": (1920, 1080)}
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
@@ -33,9 +26,6 @@ MAX_SIDE = 2560
 
 DEFAULT_SETTINGS = {
     "style": "classic",
-    "motion": "photo",
-    # How strong the 3D parallax is in "depth" motion (1 = the original, strong effect).
-    "depth_strength": 0.5,
     "formats": ["vertical"],
     "transition": "crossfade",
     "transition_seconds": 0.6,
@@ -78,10 +68,8 @@ def clean_settings(raw: dict | None, has_music_upload: bool = False) -> dict:
     formats = [f for f in (raw.get("formats") or []) if f in FORMATS]
     s["formats"] = list(dict.fromkeys(formats)) or ["vertical"]
     s["style"] = raw.get("style") if raw.get("style") in STYLES else s["style"]
-    s["motion"] = raw.get("motion") if raw.get("motion") in MOTIONS else s["motion"]
-    s["depth_strength"] = round(_num(raw.get("depth_strength"), s["depth_strength"], 0.2, 1.0), 2)
     s["transition"] = raw.get("transition") if raw.get("transition") in TRANSITIONS else s["transition"]
-    s["transition_seconds"] = _num(raw.get("transition_seconds"), s["transition_seconds"], 0.2, 1.5)
+    s["transition_seconds"] = _num(raw.get("transition_seconds"), 0.6, 0.2, 1.5)
     s["look"] = raw.get("look") if raw.get("look") in LOOKS else s["look"]
     for key in ("grain", "letterbox", "enhance"):
         if key in raw:
@@ -166,21 +154,14 @@ def prepare_photo(src: Path, dst: Path, enhance: bool = False, report: dict | No
 _CYCLE = ["orbit_right", "dolly_diagonal", "push_in", "orbit_left", "crane_up", "pan_right", "pull_out", "tilt_up"]
 # Social reel: mostly forward energy (flying into each room), with banking spins and sweeps between.
 _REEL_CYCLE = ["fly_in", "spin_in", "orbit_right", "crane_up", "fly_in", "spin_out", "orbit_left", "dolly_diagonal"]
-# Real-photo room tour: mostly walking forward into each room, with a look around in between.
-_WALK_CYCLE = ["push_in", "pan_right", "dolly_diagonal", "push_in", "pan_left", "push_in", "tilt_up"]
 
 
 def auto_move(index: int, count: int, photo_aspect: float, frame_aspect: float, recent: list[str],
-              style: str = "classic", motion: str = "depth") -> str:
+              style: str = "classic") -> str:
     """A camera move that suits the photo's shape and position in the tour, avoiding recent moves."""
     ratio = photo_aspect / frame_aspect
     reel = style == "reel"
-    walk = motion == "photo" and not reel
-    cycle = _REEL_CYCLE if reel else _WALK_CYCLE if walk else _CYCLE
-    if walk and 0 < index < count - 1 and 0.75 <= ratio <= 1.3:
-        # Walk forward often, but never the same move twice in a row.
-        options = cycle[index % len(cycle):] + cycle[:index % len(cycle)]
-        return next(m for m in options if not recent or m != recent[-1])
+    cycle = _REEL_CYCLE if reel else _CYCLE
     if index == 0:
         options = ["fly_in"] if reel else ["push_in"]  # establishing shot: toward the house / into the room
     elif index == count - 1 and count > 2:
@@ -199,13 +180,12 @@ def auto_move(index: int, count: int, photo_aspect: float, frame_aspect: float, 
     return next(m for m in cycle if m != previous)
 
 
-def resolve_moves(shots: list[dict], photos: list[dict], frame_aspect: float, style: str = "classic",
-                  motion: str = "depth") -> list[dict]:
+def resolve_moves(shots: list[dict], photos: list[dict], frame_aspect: float, style: str = "classic") -> list[dict]:
     """Replaces "auto" with a concrete move for this frame shape (vertical and horizontal can differ)."""
     out, recent = [], []
     for i, shot in enumerate(shots):
         p = photos[shot["photo"]]
-        move = shot["move"] if shot["move"] in MOVES else auto_move(i, len(shots), p["width"] / p["height"], frame_aspect, recent, style, motion)
+        move = shot["move"] if shot["move"] in MOVES else auto_move(i, len(shots), p["width"] / p["height"], frame_aspect, recent, style)
         out.append({**shot, "move": move})
         recent.append(move)
     return out
@@ -214,7 +194,7 @@ def resolve_moves(shots: list[dict], photos: list[dict], frame_aspect: float, st
 # ---------- renderer props ----------
 
 def overlaps(transition: str) -> bool:
-    return transition in ("walk", "crossfade", "whip", "zoom")
+    return transition in ("crossfade", "whip", "zoom")
 
 
 def timeline(shots: list[dict], settings: dict, fps: int = VIDEO_FPS) -> tuple[list[tuple[int, int]], int, int]:
@@ -235,16 +215,14 @@ def timeline(shots: list[dict], settings: dict, fps: int = VIDEO_FPS) -> tuple[l
 def build_props(shots: list[dict], photos: list[dict], settings: dict, fmt: str, url) -> dict:
     """url(name) gives the renderer's address of a job file."""
     width, height = FORMATS[fmt]
-    motion = settings.get("motion", "depth")
-    resolved = resolve_moves(shots, photos, width / height, settings.get("style", "classic"), motion)
+    resolved = resolve_moves(shots, photos, width / height, settings.get("style", "classic"))
     spans, total, trans = timeline(resolved, settings)
     out_shots = []
     for shot, (start, dur) in zip(resolved, spans):
         p = photos[shot["photo"]]
         out_shots.append({
             "src": url(p["file"]),
-            # Real-photo motion never uses the depth map: the photo is only moved and scaled, never warped.
-            "depthSrc": url(p["depth"]) if p.get("depth") and motion == "depth" else None,
+            "depthSrc": url(p["depth"]) if p.get("depth") else None,
             "width": p["width"],
             "height": p["height"],
             "move": shot["move"],
@@ -265,8 +243,6 @@ def build_props(shots: list[dict], photos: list[dict], settings: dict, fmt: str,
         "durationInFrames": total,
         "shots": out_shots,
         "style": settings.get("style", "classic"),
-        "motion": motion,
-        "depthStrength": settings.get("depth_strength", 1.0) if motion == "depth" else 0,
         "transition": settings["transition"],
         "transitionFrames": trans,
         "look": settings["look"],

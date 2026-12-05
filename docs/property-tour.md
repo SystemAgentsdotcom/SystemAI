@@ -5,22 +5,16 @@ The third mode of the website: **listing photos → cinematic tour video**, free
 ## How to use it
 
 1. **Create** tab → **Property tour**.
-2. Upload photos (JPG, PNG or WEBP, up to 40), in the order you would walk through the property
-   (outside, entrance, living room, kitchen, bedrooms…). Landscape photos give the best results.
+2. Upload photos (JPG, PNG or WEBP, up to 40). Landscape photos give the best results.
 3. Set the **order** (drag, or the ↑↓ arrows), **camera move**, **duration** and **move strength** of each photo.
    "Auto" picks a different move for every photo.
-4. Pick the **camera**:
-   - **Real photo** (default): every frame is your original photo, only moved and scaled like a smooth gimbal
-     walking through the rooms. Nothing in the rooms is changed, warped or invented.
-   - **3D depth**: the AI depth map gives a 3D parallax effect, with a **3D strength** slider (Subtle to Strong).
-     Strong settings can make rooms look like a 3D model; straight lines may bend.
-5. Pick the **style**: **Cinematic** (slow, smooth moves, 3.5 s per photo) or **Social reel** (a fast
+4. Pick the **style**: **Cinematic** (slow, smooth moves, 3.5 s per photo) or **Social reel** (a fast
    Reels/TikTok-style cut: 1.8 s per photo, hard cuts, speed ramps, motion blur, banking "spin" moves).
    Switching style also sets the photo lengths, transition and look; all can still be changed.
-6. Pick the **format**: Vertical 9:16, Horizontal 16:9, or both (two MP4 files from one tour).
-7. Pick the **look** (Natural, Warm, Cinematic, Bright), **transition**, **music**, and optional text
+5. Pick the **format**: Vertical 9:16, Horizontal 16:9, or both (two MP4 files from one tour).
+6. Pick the **look** (Natural, Warm, Cinematic, Bright), **transition**, **music**, and optional text
    (title on the first photo, caption, closing card).
-8. Click **Create property tour**. A 15-second video takes about 2 minutes per format on 4 cores.
+7. Click **Create property tour**. A 15-second video takes about 2 minutes per format on 4 cores.
 
 Once it is done, open the video: order, moves, durations, look, music and formats can be changed and
 rendered as a new version. Earlier versions can still be used again.
@@ -30,27 +24,21 @@ rendered as a new version. Earlier versions can still be used again.
 | Step | What happens | File |
 |---|---|---|
 | Photos | Rotated according to EXIF, scaled down to max. 2560 px | `backend/app/services/tour.py` |
-| Camera | **Real photo**: flat camera moves (the photo is only moved and scaled), a slight gimbal float, mostly walking forward into rooms. **3D depth**: parallax from the depth map, scaled by the 3D strength | `tour.py` (`MOTIONS`, `auto_move`), `camera.ts` (`gimbalFloat`) |
 | AI depth | The **MiDaS v2.1 small** model estimates which parts of the photo are near and far (about 0.2–0.6 s per photo on the CPU) | `backend/app/services/depth.py` |
 | Camera moves | Push in, pull out, pan, tilt, orbit, crane up, diagonal glide, fly in, spin in / out (camera roll). Auto adapts to the photo's shape and style and avoids the same move twice in a row | `tour.py` (`auto_move`), `renderer/src/tour/camera.ts` |
 | Social reel | Each shot bursts in fast and settles (speed ramp, `reelTime`); fast frames get real motion blur (several camera positions averaged in the shader) | `camera.ts`, `DepthPhoto.tsx` |
-| Render | WebGL: colour grade, vignette and film grain; in 3D depth mode every pixel is also shifted according to its depth (2.5D parallax + dolly) | `renderer/src/tour/` |
-| Transitions | Crossfade (default: blur dissolve), walk-through (a blur dissolve with a gentle step forward), whip pan (with motion blur), dip to black, zoom through, cut | `PropertyTour.tsx` |
+| Render | WebGL: every pixel is shifted according to its depth (2.5D parallax + dolly), plus colour grade, vignette and film grain | `renderer/src/tour/` |
+| Transitions | Crossfade, whip pan (with motion blur), dip to black, zoom through, cut | `PropertyTour.tsx` |
 | Music | 3 built-in tracks made for this project (free for commercial use), or upload your own. Automatic fade in/out | `scripts/make_music.py` |
 
-Depth is always measured, so a tour can be switched between Real photo and 3D depth in the editor. Without the
-depth model (for example when the download fails), 3D depth tours are made with plain 2D camera moves.
-Tours made before the camera setting existed open in the editor as **3D depth** at full strength, so they look
-the same as before until the setting is changed.
+Without the depth model (for example when the download fails), the tour is still made with plain 2D camera moves.
 
 ## Limits to know
 
 This is **not** generative AI video like in paid services that use image-to-video models. The difference:
 
-- The camera moves *inside* the photo (with a 3D effect in 3D depth mode). It cannot "walk into"
+- The camera moves *inside* the photo with a 3D effect from the depth map. It cannot "walk into"
   a room that is not visible in the photo, and nothing in the photo moves by itself.
-- That is also why it is faithful: image-to-video AI invents the parts it cannot see, so furniture, windows or
-  the size of a room can change. For listings, Real photo mode shows only what is really there.
 - Moves are kept smooth and short (2–8 seconds per photo) so the 3D effect stays convincing.
 
 Real AI image-to-video (for example LTX-Video, Wan 2.x, Stable Video Diffusion) needs **a GPU with

@@ -442,9 +442,9 @@ def _render_tour_version(job_id: str, shots: list[dict], settings: dict, note: s
     report = progress or (lambda f: _update(job_id, stage="Rendering revision", progress=round(5 + 90 * f, 1)))
     # "auto" moves are chosen per format; the editor also sees what the main format used.
     primary = tour.FORMATS[settings["formats"][0]]
-    resolved = tour.resolve_moves(shots, photos, primary[0] / primary[1], settings.get("style", "classic"),
-                                  settings.get("motion", "depth"))
-    settings = {**settings, "music_file": plan.get("music_file")}
+    resolved = tour.resolve_moves(shots, photos, primary[0] / primary[1], settings.get("style", "classic"))
+    # Settings saved by an older or newer version (e.g. the removed "walk" transition) fall back to defaults.
+    settings = {**tour.clean_settings(settings, bool(plan.get("music_file"))), "music_file": plan.get("music_file")}
     write_json({"shots": shots, "resolved": [s["move"] for s in resolved], "settings": settings, "note": note},
                d / f"scenes_v{number}.json")
 

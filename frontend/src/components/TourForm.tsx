@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   api, LOOK_NAMES, MOVE_NAMES, STYLE_NAMES, STYLE_SHOT, trackName, TRANSITION_NAMES, withStyle,
-  CAMERA_NAMES, type Job, type TourFormat, type TourLook, type TourMotion, type TourMove, type TourOptions, type TourSettings, type TourShot, type TourStyle, type TourTransition,
+  type Job, type TourFormat, type TourLook, type TourMove, type TourOptions, type TourSettings, type TourShot, type TourStyle, type TourTransition,
 } from "@/lib/api";
 import { DropZone } from "./CreateForm";
 
@@ -12,8 +12,6 @@ const DURATIONS = [1.5, 1.8, 2, 2.5, 3, 3.5, 4, 4.5, 5, 6, 7, 8];
 const STRENGTHS = [{ v: 0.6, label: "Subtle" }, { v: 1, label: "Normal" }, { v: 1.3, label: "Strong" }];
 const FALLBACK_SETTINGS: TourSettings = {
   style: "classic",
-  motion: "photo",
-  depth_strength: 0.5,
   formats: ["vertical"],
   transition: "crossfade",
   transition_seconds: 0.6,
@@ -33,7 +31,7 @@ const label = "text-sm font-semibold";
 
 /** Length of the finished tour in seconds (transitions that overlap shorten it). */
 export const tourLength = (shots: { duration: number }[], s: TourSettings) => {
-  const overlap = ["walk", "crossfade", "whip", "zoom"].includes(s.transition) ? Math.min(s.transition_seconds, s.transition === "whip" ? 0.4 : 9) : 0;
+  const overlap = ["crossfade", "whip", "zoom"].includes(s.transition) ? Math.min(s.transition_seconds, s.transition === "whip" ? 0.4 : 9) : 0;
   return Math.max(0, shots.reduce((t, x) => t + x.duration, 0) - overlap * Math.max(0, shots.length - 1));
 };
 
@@ -163,28 +161,6 @@ export function TourSettingsPanel({
       </div>
 
       <div>
-        <p className={label}>Camera</p>
-        <div className="mt-1.5 grid grid-cols-2 gap-2">
-          {(Object.keys(CAMERA_NAMES) as TourMotion[]).map((m) => {
-            const on = (settings.motion ?? "depth") === m;
-            return (
-              <button key={m} type="button" onClick={() => set("motion", m)} aria-pressed={on}
-                className={`rounded-xl border p-2.5 text-left transition ${on ? "border-accent bg-accent/10 ring-1 ring-accent" : "border-line hover:border-muted"}`}>
-                <span className="block text-sm font-medium">{CAMERA_NAMES[m].name}</span>
-                <span className="block text-[11px] leading-tight text-muted">{CAMERA_NAMES[m].desc}</span>
-              </button>
-            );
-          })}
-        </div>
-        {settings.motion === "depth" && (
-          <label className="mt-2 flex items-center gap-3 text-xs text-muted">3D strength
-            <input type="range" min={0.2} max={1} step={0.1} value={settings.depth_strength ?? 1} onChange={(e) => set("depth_strength", Number(e.target.value))} className="flex-1 accent-[var(--accent)]" />
-            <span className="w-14 text-right">{(settings.depth_strength ?? 1) <= 0.4 ? "Subtle" : (settings.depth_strength ?? 1) <= 0.7 ? "Medium" : "Strong"}</span>
-          </label>
-        )}
-      </div>
-
-      <div>
         <p className={label}>Format</p>
         <div className="mt-1.5 grid grid-cols-2 gap-2">
           {([["vertical", "Vertical 9:16", "Reels, TikTok, Shorts", "aspect-[9/16] h-8"], ["horizontal", "Horizontal 16:9", "YouTube, website, TV", "aspect-video w-10"]] as const).map(([f, name, desc, box]) => (
@@ -230,7 +206,6 @@ export function TourSettingsPanel({
           <select value={settings.transition_seconds} onChange={(e) => set("transition_seconds", Number(e.target.value))} disabled={settings.transition === "cut"} className={`${field} mt-1 disabled:opacity-40`}>
             <option value={0.35}>Fast</option>
             <option value={0.6}>Normal</option>
-            <option value={0.8}>Smooth</option>
             <option value={1}>Slow</option>
           </select>
         </label>
@@ -379,10 +354,8 @@ export default function TourForm({ password, onCreated }: { password: string; on
   return (
     <form onSubmit={submit}>
       <p className="mt-3 text-sm text-muted">
-        Upload listing photos in the order you would walk through the property. Each photo is filmed with its own smooth
-        camera move and joined with walk-through transitions, a colour look and music. With the “Real photo” camera
-        every frame is your original photo: nothing in the rooms is changed or invented. Pick “Social reel” for a fast
-        Reels/TikTok-style cut.
+        Upload listing photos. AI measures the depth in each photo and films it with its own camera move (push in, orbit,
+        crane…), then adds transitions, a colour look and music. Pick “Social reel” for a fast Reels/TikTok-style cut.
       </p>
 
       <label className={`mt-5 block ${label}`} htmlFor="tour-title">Project name</label>
