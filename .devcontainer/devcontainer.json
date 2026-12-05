@@ -11,7 +11,9 @@
   "hostRequirements": { "cpus": 4, "memory": "16gb", "storage": "32gb" },
   // Once, when the codespace is created (about 15-25 minutes).
   "postCreateCommand": "bash scripts/codespace-setup.sh",
-  // Every time the codespace starts: starts the AI and the website in the background.
+  // Every time the codespace starts: starts the AI and the website in the background (also when it is
+  // started without opening the editor). When the editor opens, the terminal "Start website + keep awake"
+  // (.vscode/tasks.json) waits for this, shows the result and then keeps the codespace awake.
   "postStartCommand": "bash scripts/codespace-start.sh",
   // Open the editor only once the first-time setup has finished.
   "waitFor": "postCreateCommand",
@@ -21,7 +23,7 @@
   },
   "customizations": {
     "codespaces": { "openFiles": ["docs/codespaces.md"] },
-    // Lets .vscode/tasks.json start "Keep codespace awake" by itself (scripts/codespace-keep-awake.sh).
+    // Lets .vscode/tasks.json start "Start website + keep awake" by itself (scripts/codespace-login.sh).
     "vscode": { "settings": { "task.allowAutomaticTasks": "on" } }
   }
 }

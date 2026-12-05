@@ -1,15 +1,16 @@
 {
-  // Runs scripts/codespace-keep-awake.sh in its own terminal every time the codespace opens,
-  // so the codespace does not stop by itself while people use the website.
+  // Every time the codespace opens, one terminal runs scripts/codespace-login.sh: it first checks GitHub
+  // for a new version and installs it, then starts the website, then keeps the codespace awake so it
+  // does not stop by itself while people use the website.
   "version": "2.0.0",
   "tasks": [
     {
-      "label": "Keep codespace awake",
+      "label": "Start website + keep awake",
       "type": "shell",
-      "command": "bash scripts/codespace-keep-awake.sh",
+      "command": "bash scripts/codespace-login.sh",
       "isBackground": true,
       "problemMatcher": [],
-      "presentation": { "reveal": "silent", "panel": "dedicated", "echo": false },
+      "presentation": { "reveal": "always", "focus": false, "panel": "dedicated", "echo": false },
       "runOptions": { "runOn": "folderOpen" }
     }
   ]
